@@ -307,9 +307,9 @@ export default function AdminFinancePage() {
             >
               <div>
                 <div className="font-bold text-sm text-[#001B40]">
-                  {formatKobo(r.amount)} · {r.status}
+                  {formatKobo(String(r.amount * 100))} · {r.status}
                 </div>
-                <div className="text-xs text-neutral-500">{r.reason || r.paymentId}</div>
+                <div className="text-xs text-neutral-500">{r.reason || r.transactionId}</div>
               </div>
               <button
                 type="button"

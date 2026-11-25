@@ -637,9 +637,12 @@ export interface AdminApprenticeshipPayment {
 // ==========================================
 
 export interface AdminTradeSubcategory {
+  id?: string;
   name: string;
   slug: string;
   rank: number;
+  description?: string;
+  active?: boolean;
 }
 
 export interface AdminTradeCategory {

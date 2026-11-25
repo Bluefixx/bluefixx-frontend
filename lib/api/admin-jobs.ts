@@ -150,11 +150,13 @@ export interface BackendAdminJobDetailResponse extends BackendAdminJobItem {
 
 export interface ForceReleaseEscrowPayload {
   reason: string;
+  pin?: string;
 }
 
 export interface RefundEscrowPayload {
   amountKobo: number;
   reason: string;
+  pin?: string;
 }
 
 export interface RefundEscrowResponse {

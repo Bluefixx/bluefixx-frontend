@@ -20,3 +20,4 @@ export * from "./admin-finance";
 export * from "./admin-users";
 export * from "./admin-verification";
 export * from "./admin-jobs";
+export * from "./admin-categories";

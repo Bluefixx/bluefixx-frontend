@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { AdminTransaction } from "../types";
+import { getAdminTransactionDetailApi } from "@/lib/api/admin-finance";
 
 interface OpsTransactionDetailDrawerProps {
   transaction: AdminTransaction | null;
@@ -18,6 +19,67 @@ export function OpsTransactionDetailDrawer({
   onForceRelease,
   onIssueRefund,
 }: OpsTransactionDetailDrawerProps) {
+  const [liveTimeline, setLiveTimeline] = useState(transaction?.timeline);
+  const [liveRefunds, setLiveRefunds] = useState(transaction?.refundHistory);
+  const [liveAudit, setLiveAudit] = useState(transaction?.auditHistory);
+
+  useEffect(() => {
+    setLiveTimeline(transaction?.timeline);
+    setLiveRefunds(transaction?.refundHistory);
+    setLiveAudit(transaction?.auditHistory);
+  }, [transaction]);
+
+  useEffect(() => {
+    if (!isOpen || !transaction?.id) return;
+    let isMounted = true;
+
+    getAdminTransactionDetailApi(transaction.id)
+      .then((detail) => {
+        if (!isMounted) return;
+        if (detail.timeline) {
+          setLiveTimeline((prev) => ({
+            ...prev,
+            paymentInitiated: detail.timeline?.paymentInitiated || prev?.paymentInitiated,
+            fundsHeldInEscrow: detail.timeline?.fundsHeldInEscrow || prev?.fundsHeldInEscrow,
+            jobCompleted: detail.timeline?.jobCompleted || prev?.jobCompleted,
+            payoutReleased: detail.timeline?.payoutReleased || prev?.payoutReleased,
+            refundIssued: detail.timeline?.refundIssued || prev?.refundIssued,
+          }));
+        }
+        if (detail.refunds && detail.refunds.length > 0) {
+          setLiveRefunds(
+            detail.refunds.map((r) => ({
+              id: r.id,
+              amount: Math.round(
+                (typeof r.amountKobo === "string" ? parseInt(r.amountKobo, 10) : r.amountKobo) / 100
+              ),
+              reason: r.reason || "Administrative refund",
+              date: r.createdAt ? new Date(r.createdAt).toLocaleDateString("en-GB") : "Recently",
+              admin: r.adminName || "Admin",
+              status: r.status === "SUCCEEDED" || r.status === "Processed" ? "Processed" : "Pending",
+            }))
+          );
+        }
+        if (detail.ledgerEntries && detail.ledgerEntries.length > 0) {
+          setLiveAudit(
+            detail.ledgerEntries.map((l) => ({
+              id: l.id,
+              action: l.action,
+              actor: l.actor,
+              date: l.createdAt ? new Date(l.createdAt).toLocaleString("en-GB") : "Recently",
+            }))
+          );
+        }
+      })
+      .catch((err) => {
+        console.warn("Could not fetch extra transaction details:", err);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isOpen, transaction?.id]);
+
   if (!isOpen || !transaction) return null;
 
   const getStatusBadge = (status: AdminTransaction["status"]) => {
@@ -224,9 +286,9 @@ export function OpsTransactionDetailDrawer({
                     Refund History
                   </h4>
 
-                  {transaction.refundHistory && transaction.refundHistory.length > 0 ? (
+                  {liveRefunds && liveRefunds.length > 0 ? (
                     <div className="space-y-2">
-                      {transaction.refundHistory.map((rf) => (
+                      {liveRefunds.map((rf) => (
                         <div
                           key={rf.id}
                           className="p-3 bg-neutral-50 border border-neutral-200 rounded-xl text-xs space-y-1"
@@ -264,7 +326,7 @@ export function OpsTransactionDetailDrawer({
                       <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1 shrink-0" />
                       <div>
                         <div className="font-bold text-neutral-800">Payment Initiated</div>
-                        <div className="text-[10px] text-neutral-400">{transaction.timeline.paymentInitiated}</div>
+                        <div className="text-[10px] text-neutral-400">{liveTimeline?.paymentInitiated || transaction.date}</div>
                       </div>
                     </div>
 
@@ -277,7 +339,7 @@ export function OpsTransactionDetailDrawer({
                       <div>
                         <div className="font-bold text-neutral-800">Funds Held in Escrow</div>
                         <div className="text-[10px] text-neutral-400">
-                          {transaction.timeline.fundsHeldInEscrow}
+                          {liveTimeline?.fundsHeldInEscrow || transaction.date}
                         </div>
                       </div>
                     </div>
@@ -285,7 +347,7 @@ export function OpsTransactionDetailDrawer({
                     <div className="flex items-start gap-2.5">
                       <span
                         className={`w-2 h-2 rounded-full mt-1 shrink-0 ${
-                          transaction.timeline.jobCompleted?.includes("complete")
+                          liveTimeline?.jobCompleted?.includes("complete")
                             ? "bg-emerald-500"
                             : "bg-neutral-300"
                         }`}
@@ -293,7 +355,7 @@ export function OpsTransactionDetailDrawer({
                       <div>
                         <div className="font-bold text-neutral-800">Job Completed</div>
                         <div className="text-[10px] text-neutral-400">
-                          {transaction.timeline.jobCompleted || "In Progress"}
+                          {liveTimeline?.jobCompleted || "In Progress"}
                         </div>
                       </div>
                     </div>
@@ -311,7 +373,7 @@ export function OpsTransactionDetailDrawer({
                       <div>
                         <div className="font-bold text-neutral-800">Payout Released</div>
                         <div className="text-[10px] text-neutral-400">
-                          {transaction.timeline.payoutReleased || "Pending"}
+                          {liveTimeline?.payoutReleased || "Pending"}
                         </div>
                       </div>
                     </div>
@@ -336,7 +398,7 @@ export function OpsTransactionDetailDrawer({
                     Audit History
                   </h4>
                   <div className="space-y-2">
-                    {transaction.auditHistory.map((a) => (
+                    {(liveAudit && liveAudit.length > 0 ? liveAudit : transaction.auditHistory).map((a) => (
                       <div key={a.id} className="text-[11px] p-2 bg-neutral-50 rounded-lg border border-neutral-100">
                         <div className="font-semibold text-neutral-800">{a.action}</div>
                         <div className="text-[10px] text-neutral-400 flex justify-between mt-0.5">

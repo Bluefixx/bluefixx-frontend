@@ -21,16 +21,17 @@ export function OpsInactivateTradeModal({
 
   if (!isOpen || !trade) return null;
 
-  const handleDeactivate = (e: React.FormEvent) => {
+  const handleDeactivate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reason.trim()) return;
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      onConfirm(trade.id, reason);
-      setIsSubmitting(false);
+    try {
+      await onConfirm(trade.id, reason);
       onClose();
-    }, 500);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

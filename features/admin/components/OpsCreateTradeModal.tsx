@@ -1,7 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import toast from "react-hot-toast";
 import { AdminTradeCategory, AdminTradeSubcategory } from "../types";
+import {
+  createOrUpdateTradeApi,
+  patchTradeConfigApi,
+} from "@/lib/api/admin-categories";
 
 interface OpsCreateTradeModalProps {
   trade: AdminTradeCategory | null; // null for create, object for edit
@@ -28,6 +33,7 @@ export function OpsCreateTradeModal({
     "NIN slip",
     "Trade test certificate",
   ]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (trade) {
@@ -101,31 +107,65 @@ export function OpsCreateTradeModal({
     setSubcategories(updated);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tradeName.trim()) return;
+    if (!tradeName.trim()) {
+      toast.error("Please enter a trade name.");
+      return;
+    }
 
-    const subcategoryNames = subcategories.length > 0
-      ? subcategories.map((s) => s.name)
-      : ["General"];
+    setIsSubmitting(true);
+    try {
+      if (trade?.id) {
+        await patchTradeConfigApi(trade.id, {
+          name: tradeName.trim(),
+          category: "Home & Construction",
+          active: status === "Active",
+          warrantyDays,
+          verificationRequirements: selectedRequirements,
+          subcategories: subcategories.map((s) => ({
+            id: s.id,
+            name: s.name,
+            slug: s.slug || s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+            description: s.description || "",
+            active: true,
+          })),
+        });
+        toast.success(`Trade ${tradeName.trim()} updated successfully.`);
+      } else {
+        const created = await createOrUpdateTradeApi({
+          name: tradeName.trim(),
+          category: "Home & Construction",
+          active: status === "Active",
+          warrantyDays,
+          verificationRequirements: selectedRequirements,
+        });
+        if (created.id && subcategories.length > 0) {
+          await patchTradeConfigApi(created.id, {
+            name: tradeName.trim(),
+            category: "Home & Construction",
+            active: status === "Active",
+            warrantyDays,
+            verificationRequirements: selectedRequirements,
+            subcategories: subcategories.map((s) => ({
+              name: s.name,
+              slug: s.slug || s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+              description: s.description || "",
+              active: true,
+            })),
+          });
+        }
+        toast.success(`Trade ${tradeName.trim()} created successfully.`);
+      }
 
-    onSave({
-      id: trade ? trade.id : `TRD-${Date.now()}`,
-      name: tradeName.trim(),
-      subcategories: subcategoryNames,
-      subcategoryDetails: subcategories,
-      warrantyDays,
-      commissionOverride,
-      status,
-      verificationRequirements: selectedRequirements,
-      activeWorkers: trade ? trade.activeWorkers : 0,
-      jobs30d: trade ? trade.jobs30d : 0,
-      demand: trade ? trade.demand : "Medium",
-      avgJobValueKobo: trade ? trade.avgJobValueKobo : 5000000,
-      jobsPerWorker: trade ? trade.jobsPerWorker : 1.0,
-    });
-
-    onClose();
+      onSave({});
+      onClose();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save trade configuration.";
+      toast.error(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -360,9 +400,10 @@ export function OpsCreateTradeModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#001B40] text-white text-xs font-bold hover:bg-[#074292] shadow-xs cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-[#001B40] text-white text-xs font-bold hover:bg-[#074292] shadow-xs cursor-pointer disabled:opacity-50"
             >
-              {isEdit ? "Save changes" : "Create trade"}
+              {isSubmitting ? "Saving..." : isEdit ? "Save changes" : "Create trade"}
             </button>
           </div>
         </form>

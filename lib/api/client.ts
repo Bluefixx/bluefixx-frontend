@@ -173,9 +173,7 @@ axiosInstance.interceptors.response.use(
             path.startsWith("/register") ||
             path.startsWith("/signup") ||
             path.startsWith("/onboarding") ||
-            path.startsWith("/forgot-password") ||
-            path.startsWith("/ops") ||
-            path.startsWith("/admin");
+            path.startsWith("/forgot-password");
           if (!isPublicRoute) {
             window.location.href = "/login";
           }

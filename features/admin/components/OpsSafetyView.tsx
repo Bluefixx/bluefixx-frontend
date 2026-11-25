@@ -1,15 +1,60 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { AdminSafetyIncident } from "../types";
-import { MOCK_ADMIN_SAFETY_INCIDENTS } from "../mockDisputesData";
 import { OpsDropdown } from "./OpsDropdown";
+import {
+  getAdminCasesApi,
+  getAdminIncidentsApi,
+  mapBackendCaseToAdminSafetyIncident,
+  addCaseFindingApi,
+  resolveCaseApi,
+  BackendCasePriority,
+  BackendCaseStatus,
+} from "@/lib/api/admin-cases";
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+function toBackendPriority(value: string): BackendCasePriority | undefined {
+  if (value === "Critical") return "CRITICAL";
+  if (value === "High") return "HIGH";
+  if (value === "Medium") return "MEDIUM";
+  if (value === "Low") return "LOW";
+  return undefined;
+}
+
+function toBackendStatus(value: string): BackendCaseStatus | undefined {
+  if (value === "Open") return "SUBMITTED";
+  if (value === "Investigating") return "UNDER_REVIEW";
+  if (value === "Escalated") return "ESCALATED";
+  if (value === "Resolved") return "RESOLVED";
+  return undefined;
+}
 
 export function OpsSafetyView() {
-  const [incidents, setIncidents] = useState<AdminSafetyIncident[]>(MOCK_ADMIN_SAFETY_INCIDENTS);
+  const [incidents, setIncidents] = useState<AdminSafetyIncident[]>([]);
+  const [criticalAlert, setCriticalAlert] = useState<AdminSafetyIncident | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  // Pagination
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [currentCursor, setCurrentCursor] = useState<string | undefined>(undefined);
+
+  // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -17,45 +62,102 @@ export function OpsSafetyView() {
   // Selected incident for triage drawer
   const [selectedIncident, setSelectedIncident] = useState<AdminSafetyIncident | null>(null);
   const [triageNotes, setTriageNotes] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const filteredIncidents = useMemo(() => {
-    return incidents.filter((item) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const match =
-          item.id.toLowerCase().includes(q) ||
-          item.title.toLowerCase().includes(q) ||
-          item.party.name.toLowerCase().includes(q) ||
-          item.party.code.toLowerCase().includes(q) ||
-          item.location.toLowerCase().includes(q) ||
-          (item.jobId && item.jobId.toLowerCase().includes(q));
-        if (!match) return false;
-      }
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-      if (priorityFilter !== "ALL" && item.priority !== priorityFilter) return false;
-      if (categoryFilter !== "ALL" && item.category !== categoryFilter) return false;
-      if (statusFilter !== "ALL" && item.status !== statusFilter) return false;
+  // Reset pagination when filters change
+  useEffect(() => {
+    setCurrentCursor(undefined);
+    setCursorStack([]);
+  }, [debouncedSearch, priorityFilter, categoryFilter, statusFilter]);
 
-      return true;
-    });
-  }, [incidents, searchQuery, priorityFilter, categoryFilter, statusFilter]);
+  const fetchIncidents = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError(null);
+    try {
+      const res = await getAdminCasesApi({
+        kind: "SAFETY",
+        q: debouncedSearch.trim() || undefined,
+        category: categoryFilter !== "ALL" ? categoryFilter : undefined,
+        priority: toBackendPriority(priorityFilter),
+        status: toBackendStatus(statusFilter),
+        limit: 25,
+        cursor: currentCursor,
+      });
+      setIncidents((res.items || []).map(mapBackendCaseToAdminSafetyIncident));
+      setTotalCount(res.totalCount ?? res.items?.length ?? 0);
+      setNextCursor(res.nextCursor || null);
+    } catch (err) {
+      setFetchError(errorMessage(err));
+      setIncidents([]);
+      setTotalCount(0);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentCursor, debouncedSearch, priorityFilter, categoryFilter, statusFilter]);
 
-  const criticalAlert = useMemo(
-    () => incidents.find((i) => i.isCriticalAlert && i.status !== "Resolved"),
-    [incidents]
-  );
+  useEffect(() => {
+    fetchIncidents();
+  }, [fetchIncidents, refreshTrigger]);
 
-  const handleResolveIncident = (id: string) => {
-    setIncidents((prev) =>
-      prev.map((inc) => (inc.id === id ? { ...inc, status: "Resolved" as const } : inc))
-    );
-    setSelectedIncident(null);
-    toast.success(`Safety incident ${id} marked as resolved!`);
+  // Critical alert banner reflects the queue independent of table filters
+  useEffect(() => {
+    let isMounted = true;
+    getAdminIncidentsApi({ priority: "CRITICAL", limit: 10 })
+      .then((res) => {
+        if (!isMounted) return;
+        const mapped = (res.items || []).map(mapBackendCaseToAdminSafetyIncident);
+        setCriticalAlert(mapped.find((i) => i.status !== "Resolved") || null);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshTrigger]);
+
+  const refreshAll = () => setRefreshTrigger((prev) => prev + 1);
+
+  const handleResolveIncident = async (id: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await resolveCaseApi(id, "CLOSE", "Safety incident closed and resolved by operations admin.");
+      toast.success(`Safety incident ${id} marked as resolved.`);
+      setSelectedIncident(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveFinding = async () => {
+    if (!selectedIncident || !triageNotes.trim() || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await addCaseFindingApi(selectedIncident.id, triageNotes.trim());
+      toast.success("Investigation finding saved to case audit.");
+      setTriageNotes("");
+      setSelectedIncident(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleExportCSV = () => {
     const headers = ["Incident ID", "Title", "Party", "Role", "Priority", "Category", "Job ID", "Status", "Assigned Admin", "Reported Date", "Location"];
-    const rows = filteredIncidents.map((i) => [
+    const rows = incidents.map((i) => [
       i.id,
       `"${i.title}"`,
       `"${i.party.name}"`,
@@ -76,6 +178,20 @@ export function OpsSafetyView() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handlePrevPage = () => {
+    if (cursorStack.length === 0 || isLoading) return;
+    const newStack = [...cursorStack];
+    const prevCursor = newStack.pop();
+    setCursorStack(newStack);
+    setCurrentCursor(prevCursor || undefined);
+  };
+
+  const handleNextPage = () => {
+    if (!nextCursor || isLoading) return;
+    setCursorStack((prev) => [...prev, currentCursor || ""]);
+    setCurrentCursor(nextCursor);
   };
 
   return (
@@ -123,7 +239,7 @@ export function OpsSafetyView() {
             </div>
             <div>
               <h4 className="text-xs font-bold text-red-950 flex items-center gap-2">
-                <span>1 critical incident open right now</span>
+                <span>Critical incident open right now</span>
                 <span className="w-2 h-2 rounded-full bg-red-600 animate-ping" />
               </h4>
               <p className="text-[11px] text-red-800 mt-0.5">
@@ -204,6 +320,13 @@ export function OpsSafetyView() {
         />
       </div>
 
+      {/* Fetch Error */}
+      {fetchError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {fetchError}
+        </div>
+      )}
+
       {/* Incidents Data Table */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -221,14 +344,20 @@ export function OpsSafetyView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredIncidents.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-neutral-400">
+                    Loading safety queue...
+                  </td>
+                </tr>
+              ) : incidents.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-neutral-400">
                     No safety incidents found matching the search.
                   </td>
                 </tr>
               ) : (
-                filteredIncidents.map((inc) => (
+                incidents.map((inc) => (
                   <tr key={inc.id} className="hover:bg-neutral-50/80 transition-colors">
                     {/* ID & Title */}
                     <td className="py-3.5 px-4 font-semibold">
@@ -323,6 +452,32 @@ export function OpsSafetyView() {
             </tbody>
           </table>
         </div>
+
+        {/* Table Footer */}
+        <div className="p-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 bg-neutral-50/50">
+          <span>
+            Showing {incidents.length} of {totalCount} incidents
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevPage}
+              disabled={cursorStack.length === 0 || isLoading}
+              className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-700 font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              Prev
+            </button>
+            <span className="font-semibold text-neutral-700">Page {cursorStack.length + 1}</span>
+            <button
+              type="button"
+              onClick={handleNextPage}
+              disabled={!nextCursor || isLoading}
+              className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-700 font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Incident Investigation Drawer */}
@@ -410,7 +565,8 @@ export function OpsSafetyView() {
               <button
                 type="button"
                 onClick={() => handleResolveIncident(selectedIncident.id)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                disabled={isSubmitting}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition-colors"
               >
                 Close & Resolve
               </button>
@@ -424,12 +580,9 @@ export function OpsSafetyView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    toast.success("Investigation finding saved to case audit!");
-                    setTriageNotes("");
-                    setSelectedIncident(null);
-                  }}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#001B40] text-white hover:bg-[#074292]"
+                  onClick={handleSaveFinding}
+                  disabled={!triageNotes.trim() || isSubmitting}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-[#001B40] text-white hover:bg-[#074292] disabled:opacity-50"
                 >
                   Save finding
                 </button>

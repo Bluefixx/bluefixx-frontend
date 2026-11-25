@@ -217,8 +217,11 @@ export interface BackendWalletActivityResponse {
   totalCount: number;
   nextCursor: string | null;
   summary?: {
-    walletLiquidityKobo: string | number;
-    walletReservedKobo: string | number;
+    walletAvailableKobo?: string | number;
+    walletReservedKobo?: string | number;
+    escrowHeldKobo?: string | number;
+    // Legacy field names kept for compatibility
+    walletLiquidityKobo?: string | number;
   };
 }
 
@@ -369,13 +372,21 @@ export function mapBackendWithdrawalToAdminWithdrawal(item: BackendWithdrawalIte
     }
   }
 
-  const rawStatus = (item.status || "PENDING").toUpperCase();
+  // Backend statuses: REQUESTED | APPROVED | PROCESSING | SUCCESS | FAILED | REVERSED | REJECTED | CANCELLED | OTP
+  const rawStatus = (item.status || "REQUESTED").toUpperCase();
   let status: AdminWithdrawal["status"] = "PENDING";
   if (rawStatus === "APPROVED") status = "APPROVED";
   else if (rawStatus === "FLAGGED") status = "FLAGGED";
-  else if (rawStatus === "IN_REVIEW") status = "IN_REVIEW";
-  else if (rawStatus === "COMPLETED") status = "COMPLETED";
-  else if (rawStatus === "REJECTED") status = "REJECTED";
+  else if (rawStatus === "IN_REVIEW" || rawStatus === "PROCESSING" || rawStatus === "OTP") status = "IN_REVIEW";
+  else if (rawStatus === "COMPLETED" || rawStatus === "SUCCESS") status = "COMPLETED";
+  else if (
+    rawStatus === "REJECTED" ||
+    rawStatus === "FAILED" ||
+    rawStatus === "REVERSED" ||
+    rawStatus === "CANCELLED"
+  ) {
+    status = "REJECTED";
+  }
 
   const requestedAtFormatted = item.requestedAt
     ? new Date(item.requestedAt).toLocaleDateString("en-GB", {

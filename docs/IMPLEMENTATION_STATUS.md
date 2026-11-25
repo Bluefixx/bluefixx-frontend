@@ -2,11 +2,23 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-11-13 (Media Upload Contract Fix, Talent Reviews & Messages API Wiring)*
+*Last updated: 2026-11-26 (Finance & Dispute Stats Wiring Fixes)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Operations Console — Finance & Dispute Stats Wiring Fixes (`OpsFinanceView`, `OpsDisputesView`, `OpsSidebar`, `admin-cases`, `admin-finance`)**:
+  - Dispute "In escrow" KPI now reads `stats.escrowHeldKobo`; "Avg resolution" reads `avgResolutionHours ?? averageResolutionHours`.
+  - Fixed the withdrawals `400 VALIDATION_ERROR` — the backend enum has no `PENDING`/`FLAGGED`; the sidebar counts the actionable queue with `status: "REQUESTED"`, and the withdrawal status mapper was aligned to the backend enum.
+  - Wired the Platform Revenue trend chart (was a hardcoded SVG path) to `overview.trend` (gross + commission series) with a no-data fallback; corrected `BackendWalletActivityResponse.summary` to the real field names and pointed the Wallet KPI cards at the wallet-activity `summary`.
+  - `npx tsc --noEmit` verified 0 errors.
+- [x] **Operations Console — Reviews & Trust/Safety Modules Live API Integration (`lib/api/admin-reviews.ts`, `lib/api/admin-cases.ts`)**:
+  - Implemented typed contracts + adapters matching the Admin Reviews and Disputes/Support/Safety API contracts.
+  - Reviews: `getAdminReviewsStatsApi`, `getAdminReviewsApi`, `getAdminReviewDetailApi`, `exportAdminReviewsCsvApi`, `moderateAdminReviewApi`, `reportReviewApi`.
+  - Cases: `getAdminCasesStatsApi`, `getAdminCasesApi`, `getAdminDisputesApi`, `getAdminIncidentsApi`, `getAdminCaseDetailApi`, `assignCaseApi`, `updateCaseStatusApi`, `requestCaseInfoApi`, `postCaseMessageApi`, `escalateCaseApi`, `resolveCaseApi`, `arbitrateDisputeApi`, `addCaseFindingApi`.
+  - Wired live endpoints into `OpsReviewsView`, `OpsReviewDetailDrawer`, `OpsDisputesView`, `OpsSupportView`, `OpsSafetyView`, and `OpsDisputeDetailView` (now `caseId`-driven); migrated `app/(admin)/ops/disputes/[id]/page.tsx` off mock data.
+  - Made the sidebar Support / Safety / Reviews badges dynamic; deleted `mockReviewsData.ts` and `mockDisputesData.ts`.
+  - `npx tsc --noEmit` verified 0 errors.
 - [x] **Operations Console — Admin Jobs Module Live API Integration (`lib/api/admin-jobs.ts`)**:
   - Implemented typed domain contracts and endpoints matching `admin-jobs.md`:
     - `getAdminJobsApi` (`GET /admin/jobs` with `limit`, `cursor`, `q`, `status`, `payment`, `trade`, `location`, `needsAttention`).

@@ -35,6 +35,37 @@ import { LoginRequest, LoginResponse, GoogleAuthRequest } from "@/types/auth";
 
 import { setCookie, deleteCookie } from "@/lib/utils/cookies";
 
+/** User shape returned inside the /account profile payload. */
+interface BackendAccountProfileUser {
+  id?: string;
+  fullName?: string;
+  email?: string;
+  phone?: string;
+  avatarUrl?: string;
+  bio?: string;
+  language?: string;
+  role?: string | null;
+  activeRole?: string | null;
+  phoneVerifiedAt?: string | null;
+  emailVerifiedAt?: string | null;
+  createdAt?: string;
+}
+
+/** /account may return the user fields at the root or nested under `user`. */
+interface BackendAccountProfileResponse extends BackendAccountProfileUser {
+  user?: BackendAccountProfileUser;
+  settings?: {
+    photoId?: string;
+    pinConfigured?: boolean;
+    language?: string;
+  };
+}
+
+/** /wallet returns an additional kobo balance alias alongside `available`. */
+interface BackendWalletSummary {
+  availableBalanceKobo?: string | number | null;
+}
+
 interface AuthProviderProps {
   children: React.ReactNode;
 }
@@ -294,9 +325,7 @@ export default function AuthProvider({ children }: AuthProviderProps) {
           path.startsWith("/register") ||
           path.startsWith("/signup") ||
           path.startsWith("/onboarding") ||
-          path.startsWith("/forgot-password") ||
-          path.startsWith("/ops") ||
-          path.startsWith("/admin");
+          path.startsWith("/forgot-password");
         if (!isPublicRoute) {
           window.location.href = "/login";
         }
@@ -321,17 +350,23 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     getAccountProfileApi()
       .then((res) => {
         if (!isMounted || !res) return;
-        const u = (res as any)?.user || res;
+        const profile = res as BackendAccountProfileResponse;
+        const u = profile.user || profile;
         if (u && (u.id || u.fullName || u.email)) {
           setUser((prev) => ({
             id: u.id || prev?.id || "user-id",
             fullName: u.fullName || prev?.fullName || "",
             email: u.email || prev?.email || "",
             phone: u.phone || prev?.phone || "",
-            avatarUrl: u.avatarUrl || (res as any)?.settings?.photoId || prev?.avatarUrl,
-            isVerified: Boolean(u.phoneVerifiedAt || u.emailVerifiedAt || (res as any)?.settings?.pinConfigured || prev?.isVerified),
+            avatarUrl: u.avatarUrl || profile.settings?.photoId || prev?.avatarUrl,
+            isVerified: Boolean(
+              u.phoneVerifiedAt ||
+                u.emailVerifiedAt ||
+                profile.settings?.pinConfigured ||
+                prev?.isVerified
+            ),
             createdAt: u.createdAt || prev?.createdAt,
-            role: (u.role?.toLowerCase() as any) || prev?.role || "customer",
+            role: (u.role?.toLowerCase() as AuthUser["role"]) || prev?.role || "customer",
             bio: u.bio,
           }));
 
@@ -340,7 +375,8 @@ export default function AuthProvider({ children }: AuthProviderProps) {
             setActiveRole(activeRoleApi);
           }
 
-          const langFromProfile = (res as any)?.settings?.language || (res as any)?.language || u.language;
+          const langFromProfile =
+            profile.settings?.language || profile.language || u.language;
           if (langFromProfile && typeof document !== "undefined") {
             const currentCookie = document.cookie.match(/(?:^|;\s*)bluefixx_lang=([^;]+)/)?.[1];
             if (currentCookie !== langFromProfile) {
@@ -359,7 +395,8 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     getWalletApi()
       .then((wallet) => {
         if (!isMounted || !wallet) return;
-        const rawAvail = (wallet as any).availableBalanceKobo ?? wallet.available;
+        const rawAvail =
+          (wallet as BackendWalletSummary).availableBalanceKobo ?? wallet.available;
         if (rawAvail !== undefined && rawAvail !== null) {
           const kobo = typeof rawAvail === "string" ? parseInt(rawAvail, 10) : rawAvail;
           if (!isNaN(kobo)) {
@@ -372,7 +409,9 @@ export default function AuthProvider({ children }: AuthProviderProps) {
       });
 
     // 3. Enrolled roles & onboarding progress
-    void refreshRoles();
+    // Run in a microtask so the role state updates happen asynchronously
+    // rather than synchronously inside the effect body.
+    void Promise.resolve().then(() => refreshRoles());
 
     return () => {
       isMounted = false;

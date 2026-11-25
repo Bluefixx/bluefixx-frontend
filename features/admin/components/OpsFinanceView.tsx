@@ -97,6 +97,11 @@ export function OpsFinanceView() {
   const [isLoadingMoreWallet, setIsLoadingMoreWallet] = useState(false);
   const [walletSearchQuery, setWalletSearchQuery] = useState("");
   const [debouncedWalletSearch, setDebouncedWalletSearch] = useState("");
+  const [walletSummary, setWalletSummary] = useState<{
+    walletAvailableKobo?: string | number;
+    walletReservedKobo?: string | number;
+    escrowHeldKobo?: string | number;
+  } | null>(null);
 
   // ── Modals & Drawers State ─────────────────────────────────────────────────
   const [selectedTxForDrawer, setSelectedTxForDrawer] = useState<AdminTransaction | null>(null);
@@ -383,6 +388,7 @@ export function OpsFinanceView() {
       const mapped = (res.items || []).map(mapBackendWalletActivityToLedgerEntry);
       setWalletLedger(mapped);
       setWalletCursor(res.nextCursor || null);
+      setWalletSummary(res.summary ?? null);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to load wallet ledger.";
       setWalletError(msg);
@@ -630,6 +636,45 @@ export function OpsFinanceView() {
     ? Math.round(Number(overview.walletReservedKobo) / 100)
     : 0;
   const disputedAndFailedCount = (overview?.disputedCount ?? 0) + (overview?.failedPaymentsCount ?? 0);
+
+  // Wallet tab summary (falls back to the finance overview when absent)
+  const walletReservedDisplay =
+    walletSummary?.walletReservedKobo != null
+      ? Math.round(Number(walletSummary.walletReservedKobo) / 100)
+      : walletReservedNaira;
+  const escrowHeldDisplay =
+    walletSummary?.escrowHeldKobo != null
+      ? Math.round(Number(walletSummary.escrowHeldKobo) / 100)
+      : pendingEscrowNaira;
+  const walletAvailableDisplay =
+    walletSummary?.walletAvailableKobo != null
+      ? Math.round(Number(walletSummary.walletAvailableKobo) / 100)
+      : walletLiquidityNaira;
+
+  // Revenue trend chart geometry derived from the overview trend series
+  const trendData = useMemo(() => {
+    const items = overview?.trend ?? [];
+    if (items.length === 0) return null;
+    const width = 500;
+    const height = 120;
+    const pad = 8;
+    const gross = items.map((t) => Number(t.grossKobo || 0) / 100);
+    const fee = items.map((t) => Number(t.feeKobo || 0) / 100);
+    const max = Math.max(...gross, ...fee, 1);
+    const stepX = items.length > 1 ? width / (items.length - 1) : 0;
+    const toY = (v: number) => height - pad - (v / max) * (height - pad * 2);
+    const grossPoints = items
+      .map((_, i) => `${(i * stepX).toFixed(1)},${toY(gross[i]).toFixed(1)}`)
+      .join(" ");
+    const feePoints = items
+      .map((_, i) => `${(i * stepX).toFixed(1)},${toY(fee[i]).toFixed(1)}`)
+      .join(" ");
+    return {
+      grossPoints,
+      feePoints,
+      areaPoints: `0,${height} ${grossPoints} ${width},${height}`,
+    };
+  }, [overview]);
 
   // Tab Badge counts
   const pendingWithdrawalsCount = withdrawals.filter(
@@ -1458,31 +1503,53 @@ export function OpsFinanceView() {
               </div>
 
               <div className="h-40 w-full relative flex items-end">
-                <svg className="w-full h-full overflow-visible" viewBox="0 0 500 120" preserveAspectRatio="none">
-                  {/* Grid Lines */}
-                  <line x1="0" y1="30" x2="500" y2="30" stroke="#f1f5f9" strokeWidth="1" />
-                  <line x1="0" y1="60" x2="500" y2="60" stroke="#f1f5f9" strokeWidth="1" />
-                  <line x1="0" y1="90" x2="500" y2="90" stroke="#f1f5f9" strokeWidth="1" />
+                {trendData ? (
+                  <svg className="w-full h-full overflow-visible" viewBox="0 0 500 120" preserveAspectRatio="none">
+                    {/* Grid Lines */}
+                    <line x1="0" y1="30" x2="500" y2="30" stroke="#f1f5f9" strokeWidth="1" />
+                    <line x1="0" y1="60" x2="500" y2="60" stroke="#f1f5f9" strokeWidth="1" />
+                    <line x1="0" y1="90" x2="500" y2="90" stroke="#f1f5f9" strokeWidth="1" />
 
-                  {/* Gradient Area */}
-                  <defs>
-                    <linearGradient id="revenueGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#001B40" stopOpacity="0.2" />
-                      <stop offset="100%" stopColor="#001B40" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
+                    {/* Gradient Area */}
+                    <defs>
+                      <linearGradient id="revenueGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#001B40" stopOpacity="0.2" />
+                        <stop offset="100%" stopColor="#001B40" stopOpacity="0.0" />
+                      </linearGradient>
+                    </defs>
 
-                  <path
-                    d="M0,100 C80,85 140,75 220,60 C300,45 380,30 500,20 L500,120 L0,120 Z"
-                    fill="url(#revenueGrad)"
-                  />
-                  <path
-                    d="M0,100 C80,85 140,75 220,60 C300,45 380,30 500,20"
-                    fill="none"
-                    stroke="#001B40"
-                    strokeWidth="3"
-                  />
-                </svg>
+                    <polygon points={trendData.areaPoints} fill="url(#revenueGrad)" />
+                    <polyline
+                      points={trendData.grossPoints}
+                      fill="none"
+                      stroke="#001B40"
+                      strokeWidth="3"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                    <polyline
+                      points={trendData.feePoints}
+                      fill="none"
+                      stroke="#0F9D58"
+                      strokeWidth="2"
+                      strokeDasharray="4 3"
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs text-neutral-400">
+                    No trend data recorded for this period.
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-4 text-[10px] font-semibold text-neutral-500">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-4 h-0.5 bg-[#001B40] rounded-full" /> Gross volume
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-4 h-0.5 bg-[#0F9D58] rounded-full" /> Commission
+                </span>
               </div>
             </div>
 
@@ -1578,7 +1645,7 @@ export function OpsFinanceView() {
               <div className="p-4 rounded-2xl bg-white border border-neutral-200 shadow-xs">
                 <div className="text-[10px] font-bold text-neutral-400 uppercase">Balances Held on Behalf of Users</div>
                 <div className="text-xl font-extrabold text-neutral-900 mt-1">
-                  ₦{walletReservedNaira.toLocaleString()}
+                  ₦{walletReservedDisplay.toLocaleString()}
                 </div>
                 <span className="text-[10px] text-neutral-500 font-medium">User deposits</span>
               </div>
@@ -1586,7 +1653,7 @@ export function OpsFinanceView() {
               <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200 shadow-xs">
                 <div className="text-[10px] font-bold text-amber-800 uppercase">Total in Escrow (Held)</div>
                 <div className="text-xl font-extrabold text-amber-900 mt-1">
-                  ₦{pendingEscrowNaira.toLocaleString()}
+                  ₦{escrowHeldDisplay.toLocaleString()}
                 </div>
                 <span className="text-[10px] text-amber-700 font-medium">Locked for active jobs</span>
               </div>
@@ -1594,7 +1661,7 @@ export function OpsFinanceView() {
               <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 shadow-xs">
                 <div className="text-[10px] font-bold text-emerald-800 uppercase">Available Liquid Balances</div>
                 <div className="text-xl font-extrabold text-emerald-900 mt-1">
-                  ₦{walletLiquidityNaira.toLocaleString()}
+                  ₦{walletAvailableDisplay.toLocaleString()}
                 </div>
                 <span className="text-[10px] text-emerald-700 font-medium">Ready for withdrawal</span>
               </div>

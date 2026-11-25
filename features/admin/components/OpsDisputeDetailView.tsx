@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { AdminDispute, DisputeParty, DisputeEvidenceAttachment } from "../types";
+import { AdminDispute, DisputeParty } from "../types";
 import {
   OpsDisputeResolveModal,
   OpsDisputeRefundModal,
@@ -13,17 +13,46 @@ import {
   OpsDisciplinaryActionModal,
 } from "./OpsDisputeModals";
 import { OpsSecurityPinModal } from "./OpsSecurityPinModal";
+import { useAuth } from "@/lib/stores/auth-store";
+import {
+  getAdminCaseDetailApi,
+  mapBackendCaseToAdminDispute,
+  postCaseMessageApi,
+  arbitrateDisputeApi,
+  resolveCaseApi,
+  escalateCaseApi,
+  requestCaseInfoApi,
+  BackendDisputeRuling,
+} from "@/lib/api/admin-cases";
 
 interface OpsDisputeDetailViewProps {
-  dispute: AdminDispute;
-  onUpdateDispute?: (updated: AdminDispute) => void;
+  caseId: string;
 }
 
-export function OpsDisputeDetailView({
-  dispute: initialDispute,
-  onUpdateDispute,
-}: OpsDisputeDetailViewProps) {
-  const [dispute, setDispute] = useState<AdminDispute>(initialDispute);
+/** Resolve-modal outcome labels → backend arbitration rulings. */
+const OUTCOME_TO_RULING: Record<string, BackendDisputeRuling> = {
+  "Release full escrow to worker": "WORKER_FULL",
+  "Release support to customer": "CUSTOMER_FULL",
+  "Split escrow agreed": "SPLIT",
+  "No evidence provided": "NO_EVIDENCE",
+};
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
+  const { user } = useAuth();
+  const adminId = user?.id;
+
+  const [dispute, setDispute] = useState<AdminDispute | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   // Resolution preview state
   const [selectedOutcome, setSelectedOutcome] = useState<string>("Release full escrow to worker");
@@ -31,6 +60,7 @@ export function OpsDisputeDetailView({
   // Reply / note composer state
   const [composerText, setComposerText] = useState("");
   const [isInternalNote, setIsInternalNote] = useState(false);
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
 
   // Modals state
   const [isResolveModalOpen, setIsResolveModalOpen] = useState(false);
@@ -38,11 +68,11 @@ export function OpsDisputeDetailView({
   const [isEscalateModalOpen, setIsEscalateModalOpen] = useState(false);
   const [isRequestInfoModalOpen, setIsRequestInfoModalOpen] = useState(false);
 
-  // Feature 2: Lightbox state
+  // Lightbox state
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [lightboxInitialIndex, setLightboxInitialIndex] = useState(0);
 
-  // Feature 3: Sanctions modal state
+  // Sanctions modal state
   const [sanctionTargetUser, setSanctionTargetUser] = useState<DisputeParty | null>(null);
 
   // Security PIN authorization state
@@ -75,9 +105,30 @@ export function OpsDisputeDetailView({
     });
   };
 
-  // Money preview calculations
+  const fetchDispute = useCallback(async () => {
+    if (!caseId) return;
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const detail = await getAdminCaseDetailApi(caseId);
+      setDispute(mapBackendCaseToAdminDispute(detail));
+    } catch (err) {
+      setLoadError(errorMessage(err));
+      setDispute(null);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [caseId]);
+
+  useEffect(() => {
+    fetchDispute();
+  }, [fetchDispute, refreshTrigger]);
+
+  const refreshAll = () => setRefreshTrigger((prev) => prev + 1);
+
+  // Money preview calculations (platform fee is not provided by the API)
   const calculatePreview = () => {
-    const total = dispute.escrowAmount;
+    const total = dispute?.escrowAmount ?? 0;
     if (selectedOutcome === "Release full escrow to worker") {
       const fee = total * 0.1;
       return { customer: 0, worker: total - fee, fee };
@@ -97,139 +148,114 @@ export function OpsDisputeDetailView({
 
   const previewAmounts = calculatePreview();
 
-  // Handlers
-  const handleSendMessage = () => {
-    if (!composerText.trim()) return;
-
-    const newMessage = {
-      id: `msg-${Date.now()}`,
-      author: {
-        name: "Simeon Daniel",
-        role: "ADMIN" as const,
-      },
-      timestamp: "Just now",
-      content: composerText,
-      isInternalAdminNote: isInternalNote,
-    };
-
-    const updated = {
-      ...dispute,
-      messages: [...dispute.messages, newMessage],
-    };
-    setDispute(updated);
-    if (onUpdateDispute) onUpdateDispute(updated);
-    setComposerText("");
-    toast.success(isInternalNote ? "Internal admin note posted" : "Message sent to all parties");
+  const handleSendMessage = async () => {
+    if (!dispute || !composerText.trim() || isSendingMessage) return;
+    setIsSendingMessage(true);
+    try {
+      await postCaseMessageApi(
+        dispute.id,
+        composerText.trim(),
+        isInternalNote ? "INTERNAL" : "PARTICIPANTS"
+      );
+      toast.success(isInternalNote ? "Internal admin note posted" : "Message sent to all parties");
+      setComposerText("");
+      refreshAll();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSendingMessage(false);
+    }
   };
 
   const handleResolveConfirm = (outcome: string, reason: string) => {
+    if (!dispute) return;
     setIsResolveModalOpen(false);
     requirePinAuth(
       "Authorize Dispute Resolution & Fund Release",
       `Executing "${outcome}" for dispute ${dispute.id} (₦${dispute.escrowAmount.toLocaleString()}) requires Operations Admin PIN authorization.`,
       "Release Funds",
       () => {
-        const updated: AdminDispute = {
-          ...dispute,
-          status: "RESOLVED",
-          resolutionOutcome: outcome.includes("worker") ? "FULL_WORKER" : "FULL_CUSTOMER",
-          resolutionReason: reason,
-          resolvedAt: new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }),
-          resolvedBy: "Simeon Daniel",
-          timeline: [
-            ...dispute.timeline,
-            {
-              title: "Dispute Resolved",
-              date: "Today",
-              description: `${outcome} authorized by Simeon Daniel`,
-              completed: true,
-            },
-          ],
-        };
-        setDispute(updated);
-        if (onUpdateDispute) onUpdateDispute(updated);
-        toast.success(`Dispute ${dispute.id} resolved successfully!`);
+        const ruling = OUTCOME_TO_RULING[outcome] || "WORKER_FULL";
+        void (async () => {
+          try {
+            await arbitrateDisputeApi(
+              dispute.id,
+              ruling,
+              reason,
+              ruling === "SPLIT" ? 50 : undefined
+            );
+            toast.success(`Dispute ${dispute.id} resolved successfully!`);
+            refreshAll();
+          } catch (err) {
+            toast.error(errorMessage(err));
+          }
+        })();
       }
     );
   };
 
   const handleRefundConfirm = (reason: string) => {
+    if (!dispute) return;
     setIsRefundModalOpen(false);
     requirePinAuth(
       "Authorize Dispute Refund Memo",
       `Issuing ₦${dispute.escrowAmount.toLocaleString()} refund voucher for ${dispute.customer.name} requires Operations Admin PIN authorization.`,
       "Issue Refund",
       () => {
-        const updated: AdminDispute = {
-          ...dispute,
-          status: "RESOLVED",
-          resolutionOutcome: "FULL_CUSTOMER",
-          refundDebitMemoId: `RF-${Date.now().toString().slice(-5)}`,
-          resolutionReason: reason,
-          resolvedAt: "Today",
-          resolvedBy: "Simeon Daniel",
-        };
-        setDispute(updated);
-        if (onUpdateDispute) onUpdateDispute(updated);
-        toast.success(`Refund of ₦${dispute.escrowAmount.toLocaleString()} approved!`);
+        void (async () => {
+          try {
+            await resolveCaseApi(dispute.id, "REFUND", reason);
+            toast.success(`Refund of ₦${dispute.escrowAmount.toLocaleString()} approved!`);
+            refreshAll();
+          } catch (err) {
+            toast.error(errorMessage(err));
+          }
+        })();
       }
     );
   };
 
   const handleEscalateConfirm = (reason: string) => {
+    if (!dispute) return;
     setIsEscalateModalOpen(false);
-    const updated: AdminDispute = {
-      ...dispute,
-      status: "ESCALATED",
-      assignedAdmin: "Olubisi Adeyemi (Trust & Safety Lead)",
-      messages: [
-        ...dispute.messages,
-        {
-          id: `msg-${Date.now()}`,
-          author: { name: "System", role: "ADMIN" },
-          timestamp: "Just now",
-          content: `Case escalated to Trust & Safety Lead (@Olubisi Adeyemi). Reason: ${reason}. SLA reset to 24h.`,
-          isInternalAdminNote: true,
-        },
-      ],
-      timeline: [
-        ...dispute.timeline,
-        {
-          title: "Escalated to Senior Review",
-          date: "Today",
-          description: "Assigned to Olubisi Adeyemi",
-          completed: true,
-        },
-      ],
-    };
-    setDispute(updated);
-    if (onUpdateDispute) onUpdateDispute(updated);
-    toast.success("Case escalated to Trust & Safety Lead!");
+    if (!adminId) {
+      toast.error("Unable to determine the acting admin. Please re-authenticate.");
+      return;
+    }
+    void (async () => {
+      try {
+        await escalateCaseApi(dispute.id, adminId, reason);
+        toast.success("Case escalated to Trust & Safety Lead!");
+        refreshAll();
+      } catch (err) {
+        toast.error(errorMessage(err));
+      }
+    })();
   };
 
   const handleRequestInfoConfirm = (target: string, requestText: string, deadline: number) => {
+    if (!dispute) return;
     setIsRequestInfoModalOpen(false);
-    const updated: AdminDispute = {
-      ...dispute,
-      status: "AWAITING_RESPONSE",
-      messages: [
-        ...dispute.messages,
-        {
-          id: `msg-${Date.now()}`,
-          author: { name: "Simeon Daniel (Operations Admin)", role: "ADMIN" },
-          timestamp: "Just now",
-          content: `Formal Information Request to ${target}: ${requestText} (Required within ${deadline} hours).`,
-        },
-      ],
-    };
-    setDispute(updated);
-    if (onUpdateDispute) onUpdateDispute(updated);
-    toast.success(`Information request dispatched to ${target}!`);
+    const recipient =
+      target === "CUSTOMER" || target === "WORKER" ? target : "BOTH";
+    void (async () => {
+      try {
+        await requestCaseInfoApi(dispute.id, recipient, requestText, deadline);
+        toast.success(`Information request dispatched to ${target}!`);
+        refreshAll();
+      } catch (err) {
+        toast.error(errorMessage(err));
+      }
+    })();
   };
 
-  // Feature 3: Sanctions confirmation with PIN
-  const handleSanctionConfirm = (actionType: string, notes: string) => {
-    if (!sanctionTargetUser) return;
+  // Disciplinary sanctions have no dedicated endpoint in the cases API — the
+  // decision is recorded as an internal case note for the audit timeline.
+  const handleSanctionConfirm = (
+    actionType: "FREEZE_PAYOUTS" | "SUSPEND_ACCOUNT" | "FORMAL_WARNING",
+    notes: string
+  ) => {
+    if (!dispute || !sanctionTargetUser) return;
     const target = sanctionTargetUser;
     setSanctionTargetUser(null);
 
@@ -238,26 +264,50 @@ export function OpsDisputeDetailView({
       `Applying ${actionType} against ${target.name} (${target.code}) for case ${dispute.id} requires Operations Admin PIN authorization.`,
       "Enforce Sanction",
       () => {
-        toast.success(`Sanction ${actionType} applied successfully to ${target.name}!`);
-        // Append admin audit note
-        const updated: AdminDispute = {
-          ...dispute,
-          messages: [
-            ...dispute.messages,
-            {
-              id: `msg-${Date.now()}`,
-              author: { name: "Simeon Daniel", role: "ADMIN" },
-              timestamp: "Just now",
-              content: `[DISCIPLINARY ACTION] ${actionType} applied against ${target.name}. Notes: ${notes}`,
-              isInternalAdminNote: true,
-            },
-          ],
-        };
-        setDispute(updated);
-        if (onUpdateDispute) onUpdateDispute(updated);
+        void (async () => {
+          try {
+            await postCaseMessageApi(
+              dispute.id,
+              `[DISCIPLINARY ACTION] ${actionType} against ${target.name} (${target.code}). Notes: ${notes}`,
+              "INTERNAL"
+            );
+            toast.success(`Sanction ${actionType} recorded for ${target.name}.`);
+            refreshAll();
+          } catch (err) {
+            toast.error(errorMessage(err));
+          }
+        })();
       }
     );
   };
+
+  if (isLoading) {
+    return (
+      <div className="py-24 text-center text-neutral-400 text-sm">
+        Loading dispute case...
+      </div>
+    );
+  }
+
+  if (loadError || !dispute) {
+    return (
+      <div className="space-y-4">
+        <Link href="/ops/disputes" className="text-xs font-semibold text-[#074292] hover:underline">
+          &larr; Back to disputes
+        </Link>
+        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {loadError || "Dispute case could not be found."}
+        </div>
+        <button
+          type="button"
+          onClick={refreshAll}
+          className="px-4 py-2 rounded-xl text-xs font-bold bg-[#001B40] text-white hover:bg-[#074292]"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -408,8 +458,16 @@ export function OpsDisputeDetailView({
                     <span className="text-[10px] text-neutral-500">Customer · {dispute.customer.code}</span>
                   </div>
                 </div>
-                <span className="inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                  Active
+                <span
+                  className={`inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-bold ${
+                    dispute.customer.status === "SUSPENDED"
+                      ? "bg-red-100 text-red-800"
+                      : dispute.customer.status === "FLAGGED"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-100 text-emerald-800"
+                  }`}
+                >
+                  {dispute.customer.status.charAt(0) + dispute.customer.status.slice(1).toLowerCase()}
                 </span>
               </div>
 
@@ -430,7 +488,6 @@ export function OpsDisputeDetailView({
                 >
                   View Profile &rarr;
                 </Link>
-                {/* Feature 3 Action Trigger */}
                 <button
                   type="button"
                   onClick={() => setSanctionTargetUser(dispute.customer)}
@@ -459,15 +516,23 @@ export function OpsDisputeDetailView({
                     <span className="text-[10px] text-neutral-500">Worker · {dispute.worker.code}</span>
                   </div>
                 </div>
-                <span className="inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                  Active
+                <span
+                  className={`inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-bold ${
+                    dispute.worker.status === "SUSPENDED"
+                      ? "bg-red-100 text-red-800"
+                      : dispute.worker.status === "FLAGGED"
+                      ? "bg-amber-100 text-amber-800"
+                      : "bg-emerald-100 text-emerald-800"
+                  }`}
+                >
+                  {dispute.worker.status.charAt(0) + dispute.worker.status.slice(1).toLowerCase()}
                 </span>
               </div>
 
               <div className="text-[11px] text-neutral-600 space-y-1 pt-1">
                 <p>
                   <span className="font-semibold text-neutral-800">{dispute.worker.totalJobs}</span> jobs completed ·{" "}
-                  <span className="text-amber-600 font-bold">★ {dispute.worker.rating || "4.8"}</span> ·{" "}
+                  <span className="text-amber-600 font-bold">★ {dispute.worker.rating || "—"}</span> ·{" "}
                   {dispute.worker.cancelledJobsCount || 0} cancelled
                 </p>
                 <p>
@@ -482,7 +547,6 @@ export function OpsDisputeDetailView({
                 >
                   View Profile &rarr;
                 </Link>
-                {/* Feature 3 Action Trigger */}
                 <button
                   type="button"
                   onClick={() => setSanctionTargetUser(dispute.worker)}
@@ -510,7 +574,6 @@ export function OpsDisputeDetailView({
                 </span>
               </div>
 
-              {/* Feature 2: Lightbox quick trigger */}
               {dispute.evidenceFiles.length > 0 && (
                 <button
                   type="button"
@@ -533,73 +596,78 @@ export function OpsDisputeDetailView({
 
             {/* Conversation Feed */}
             <div className="flex-1 overflow-y-auto space-y-4 pr-1 scrollbar-thin">
-              {dispute.messages.map((msg) => {
-                const isAdmin = msg.author.role === "ADMIN";
-                const isCustomer = msg.author.role === "CUSTOMER";
+              {dispute.messages.length === 0 ? (
+                <p className="text-center text-neutral-400 text-xs py-8">
+                  No messages on this case yet.
+                </p>
+              ) : (
+                dispute.messages.map((msg) => {
+                  const isAdmin = msg.author.role === "ADMIN";
+                  const isCustomer = msg.author.role === "CUSTOMER";
 
-                return (
-                  <div
-                    key={msg.id}
-                    className={`p-3.5 rounded-xl text-xs space-y-2 border transition-all ${
-                      msg.isInternalAdminNote
-                        ? "bg-amber-50/70 border-amber-200 text-amber-950"
-                        : isAdmin
-                        ? "bg-blue-50/60 border-blue-200 text-neutral-900"
-                        : "bg-white border-neutral-200 text-neutral-800"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#001B40]">{msg.author.name}</span>
-                        <span
-                          className={`inline-flex items-center whitespace-nowrap shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold ${
-                            isAdmin
-                              ? "bg-blue-100 text-blue-800"
-                              : isCustomer
-                              ? "bg-purple-100 text-purple-800"
-                              : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {msg.author.role}
-                        </span>
-                        {msg.isInternalAdminNote && (
-                          <span className="inline-flex items-center whitespace-nowrap shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-200 text-amber-900">
-                            INTERNAL NOTE
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-neutral-400 font-mono">{msg.timestamp}</span>
-                    </div>
-
-                    <p className="leading-relaxed text-[11px] whitespace-pre-wrap">{msg.content}</p>
-
-                    {/* Attachments (Click to open Feature 2 Lightbox) */}
-                    {msg.attachments && msg.attachments.length > 0 && (
-                      <div className="pt-2 border-t border-neutral-100 flex flex-wrap gap-2">
-                        {msg.attachments.map((att, idx) => (
-                          <button
-                            key={att.id}
-                            type="button"
-                            onClick={() => {
-                              const matchIndex = dispute.evidenceFiles.findIndex((f) => f.name === att.name);
-                              setLightboxInitialIndex(matchIndex >= 0 ? matchIndex : idx);
-                              setIsLightboxOpen(true);
-                            }}
-                            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-[10px] font-medium transition-colors"
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`p-3.5 rounded-xl text-xs space-y-2 border transition-all ${
+                        msg.isInternalAdminNote
+                          ? "bg-amber-50/70 border-amber-200 text-amber-950"
+                          : isAdmin
+                          ? "bg-blue-50/60 border-blue-200 text-neutral-900"
+                          : "bg-white border-neutral-200 text-neutral-800"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-[#001B40]">{msg.author.name}</span>
+                          <span
+                            className={`inline-flex items-center whitespace-nowrap shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                              isAdmin
+                                ? "bg-blue-100 text-blue-800"
+                                : isCustomer
+                                ? "bg-purple-100 text-purple-800"
+                                : "bg-emerald-100 text-emerald-800"
+                            }`}
                           >
-                            <svg className="w-3 h-3 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-                              <circle cx="9" cy="9" r="2" />
-                              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-                            </svg>
-                            <span>{att.name}</span>
-                          </button>
-                        ))}
+                            {msg.author.role}
+                          </span>
+                          {msg.isInternalAdminNote && (
+                            <span className="inline-flex items-center whitespace-nowrap shrink-0 px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-200 text-amber-900">
+                              INTERNAL NOTE
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-neutral-400 font-mono">{msg.timestamp}</span>
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+
+                      <p className="leading-relaxed text-[11px] whitespace-pre-wrap">{msg.content}</p>
+
+                      {msg.attachments && msg.attachments.length > 0 && (
+                        <div className="pt-2 border-t border-neutral-100 flex flex-wrap gap-2">
+                          {msg.attachments.map((att, idx) => (
+                            <button
+                              key={att.id}
+                              type="button"
+                              onClick={() => {
+                                const matchIndex = dispute.evidenceFiles.findIndex((f) => f.name === att.name);
+                                setLightboxInitialIndex(matchIndex >= 0 ? matchIndex : idx);
+                                setIsLightboxOpen(true);
+                              }}
+                              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-[10px] font-medium transition-colors"
+                            >
+                              <svg className="w-3 h-3 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                                <circle cx="9" cy="9" r="2" />
+                                <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                              </svg>
+                              <span>{att.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
 
             {/* Composer Box */}
@@ -653,7 +721,7 @@ export function OpsDisputeDetailView({
                 <button
                   type="button"
                   onClick={handleSendMessage}
-                  disabled={!composerText.trim()}
+                  disabled={!composerText.trim() || isSendingMessage}
                   className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     composerText.trim()
                       ? isInternalNote
@@ -679,69 +747,88 @@ export function OpsDisputeDetailView({
               Resolution
             </h3>
 
-            <div>
-              <label className="block text-[11px] font-bold text-neutral-600 uppercase tracking-wider mb-1">
-                Outcome *
-              </label>
-              <select
-                value={selectedOutcome}
-                onChange={(e) => setSelectedOutcome(e.target.value)}
-                className="w-full text-xs font-semibold px-2.5 py-2 rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:outline-none focus:ring-1 focus:ring-[#001B40]"
-              >
-                <option value="Release full escrow to worker">Release full escrow to worker</option>
-                <option value="Release support to customer">Release support to customer</option>
-                <option value="Split escrow agreed">Split escrow agreed</option>
-                <option value="No evidence provided">No evidence provided</option>
-              </select>
-            </div>
-
-            {/* Money Impact Preview */}
-            <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-100 space-y-2 text-xs">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
-                Money Impact Preview
-              </span>
-              <div className="flex justify-between py-0.5">
-                <span className="text-neutral-500">Customer receives</span>
-                <span className="font-bold text-neutral-900">
-                  ₦{previewAmounts.customer.toLocaleString()}
+            {dispute.resolutionOutcome ? (
+              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100 space-y-1 text-xs">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                  Resolved
                 </span>
-              </div>
-              <div className="flex justify-between py-0.5">
-                <span className="text-neutral-500">Worker receives</span>
-                <span className="font-bold text-emerald-700">
-                  ₦{previewAmounts.worker.toLocaleString()}
+                <span className="font-bold text-neutral-900 block">
+                  {dispute.resolutionOutcome.replace(/_/g, " ")}
                 </span>
+                {dispute.resolutionReason && (
+                  <p className="text-[11px] text-neutral-600">{dispute.resolutionReason}</p>
+                )}
+                {dispute.resolvedBy && (
+                  <p className="text-[10px] text-neutral-500">By {dispute.resolvedBy}</p>
+                )}
               </div>
-              <div className="flex justify-between py-0.5 border-t border-neutral-200/60 pt-1">
-                <span className="text-neutral-500">Platform fee</span>
-                <span className="font-bold text-neutral-700">
-                  ₦{previewAmounts.fee.toLocaleString()}
-                </span>
-              </div>
-            </div>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 uppercase tracking-wider mb-1">
+                    Outcome *
+                  </label>
+                  <select
+                    value={selectedOutcome}
+                    onChange={(e) => setSelectedOutcome(e.target.value)}
+                    className="w-full text-xs font-semibold px-2.5 py-2 rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:outline-none focus:ring-1 focus:ring-[#001B40]"
+                  >
+                    <option value="Release full escrow to worker">Release full escrow to worker</option>
+                    <option value="Release support to customer">Release support to customer</option>
+                    <option value="Split escrow agreed">Split escrow agreed</option>
+                    <option value="No evidence provided">No evidence provided</option>
+                  </select>
+                </div>
 
-            {/* Primary Action Buttons */}
-            <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setIsResolveModalOpen(true)}
-                className="w-full py-2.5 px-3 rounded-xl bg-[#001B40] text-white hover:bg-[#074292] font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
-              >
-                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-                <span>Resolve dispute</span>
-              </button>
+                {/* Money Impact Preview (platform fee assumption) */}
+                <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-100 space-y-2 text-xs">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
+                    Money Impact Preview
+                  </span>
+                  <div className="flex justify-between py-0.5">
+                    <span className="text-neutral-500">Customer receives</span>
+                    <span className="font-bold text-neutral-900">
+                      ₦{previewAmounts.customer.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-0.5">
+                    <span className="text-neutral-500">Worker receives</span>
+                    <span className="font-bold text-emerald-700">
+                      ₦{previewAmounts.worker.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-0.5 border-t border-neutral-200/60 pt-1">
+                    <span className="text-neutral-500">Platform fee (est.)</span>
+                    <span className="font-bold text-neutral-700">
+                      ₦{previewAmounts.fee.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setIsRefundModalOpen(true)}
-                className="w-full py-2 px-3 rounded-xl bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <span>Approve refund</span>
-              </button>
-            </div>
+                {/* Primary Action Buttons */}
+                <div className="space-y-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsResolveModalOpen(true)}
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#001B40] text-white hover:bg-[#074292] font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all"
+                  >
+                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <span>Resolve dispute</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsRefundModalOpen(true)}
+                    className="w-full py-2 px-3 rounded-xl bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>Approve refund</span>
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Case Timeline Stepper Card */}
@@ -750,46 +837,49 @@ export function OpsDisputeDetailView({
               Case Timeline
             </h3>
 
-            <div className="space-y-4 pt-1">
-              {dispute.timeline.map((item, idx) => (
-                <div key={idx} className="flex items-start gap-3 text-xs relative">
-                  {/* Vertical connector line */}
-                  {idx < dispute.timeline.length - 1 && (
-                    <div className="absolute left-2.5 top-5 bottom-0 w-0.5 bg-neutral-200 -mb-2" />
-                  )}
-
-                  <div
-                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 z-10 ${
-                      item.completed
-                        ? "bg-emerald-500 text-white"
-                        : item.active
-                        ? "bg-blue-600 text-white"
-                        : "bg-neutral-200 text-neutral-500"
-                    }`}
-                  >
-                    {item.completed ? (
-                      <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                        <polyline points="20 6 9 17 4 12" />
-                      </svg>
-                    ) : (
-                      <div className="w-2 h-2 rounded-full bg-current" />
+            {dispute.timeline.length === 0 ? (
+              <p className="text-[11px] text-neutral-400 py-2">No timeline events recorded yet.</p>
+            ) : (
+              <div className="space-y-4 pt-1">
+                {dispute.timeline.map((item, idx) => (
+                  <div key={idx} className="flex items-start gap-3 text-xs relative">
+                    {idx < dispute.timeline.length - 1 && (
+                      <div className="absolute left-2.5 top-5 bottom-0 w-0.5 bg-neutral-200 -mb-2" />
                     )}
-                  </div>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-neutral-900">{item.title}</span>
-                      <span className="text-[10px] text-neutral-400 font-mono">{item.date}</span>
+                    <div
+                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 z-10 ${
+                        item.completed
+                          ? "bg-emerald-500 text-white"
+                          : item.active
+                          ? "bg-blue-600 text-white"
+                          : "bg-neutral-200 text-neutral-500"
+                      }`}
+                    >
+                      {item.completed ? (
+                        <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                          <polyline points="20 6 9 17 4 12" />
+                        </svg>
+                      ) : (
+                        <div className="w-2 h-2 rounded-full bg-current" />
+                      )}
                     </div>
-                    {item.description && (
-                      <p className="text-[11px] text-neutral-500 leading-tight mt-0.5">
-                        {item.description}
-                      </p>
-                    )}
+
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-neutral-900">{item.title}</span>
+                        <span className="text-[10px] text-neutral-400 font-mono">{item.date}</span>
+                      </div>
+                      {item.description && (
+                        <p className="text-[11px] text-neutral-500 leading-tight mt-0.5">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -823,7 +913,6 @@ export function OpsDisputeDetailView({
         onConfirm={handleRequestInfoConfirm}
       />
 
-      {/* FEATURE 2: Media Lightbox */}
       <OpsEvidenceLightboxModal
         isOpen={isLightboxOpen}
         onClose={() => setIsLightboxOpen(false)}
@@ -831,7 +920,6 @@ export function OpsDisputeDetailView({
         initialFileIndex={lightboxInitialIndex}
       />
 
-      {/* FEATURE 3: Direct Disciplinary Sanctions */}
       {sanctionTargetUser && (
         <OpsDisciplinaryActionModal
           isOpen={Boolean(sanctionTargetUser)}

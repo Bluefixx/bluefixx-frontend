@@ -1,15 +1,67 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { AdminSupportTicket } from "../types";
-import { MOCK_ADMIN_SUPPORT_TICKETS } from "../mockDisputesData";
 import { OpsDropdown } from "./OpsDropdown";
+import {
+  getAdminCasesApi,
+  getAdminCasesStatsApi,
+  mapBackendCaseToAdminSupportTicket,
+  postCaseMessageApi,
+  resolveCaseApi,
+  BackendAdminCasesStats,
+  BackendCasePriority,
+  BackendCaseStatus,
+} from "@/lib/api/admin-cases";
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+function toBackendPriority(value: string): BackendCasePriority | undefined {
+  if (value === "Urgent") return "CRITICAL";
+  if (value === "High") return "HIGH";
+  if (value === "Medium") return "MEDIUM";
+  if (value === "Low") return "LOW";
+  return undefined;
+}
+
+function toBackendStatus(value: string): BackendCaseStatus | undefined {
+  if (value === "Open") return "SUBMITTED";
+  if (value === "In Progress") return "UNDER_REVIEW";
+  if (value === "Waiting for user") return "AWAITING_RESPONSE";
+  if (value === "Resolved") return "RESOLVED";
+  return undefined;
+}
+
+function formatAvgResolution(hours?: number): string | null {
+  if (typeof hours !== "number" || isNaN(hours)) return null;
+  if (hours < 24) return `${hours.toFixed(1)} hrs`;
+  return `${(hours / 24).toFixed(1)} days`;
+}
 
 export function OpsSupportView() {
-  const [tickets, setTickets] = useState<AdminSupportTicket[]>(MOCK_ADMIN_SUPPORT_TICKETS);
+  const [tickets, setTickets] = useState<AdminSupportTicket[]>([]);
+  const [stats, setStats] = useState<BackendAdminCasesStats | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  // Pagination
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [currentCursor, setCurrentCursor] = useState<string | undefined>(undefined);
+
+  // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -18,49 +70,109 @@ export function OpsSupportView() {
   // Selected ticket for Quick Drawer / Action
   const [selectedTicket, setSelectedTicket] = useState<AdminSupportTicket | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const filteredTickets = useMemo(() => {
-    return tickets.filter((t) => {
-      if (onlyBreached && !t.isBreachedSLA) return false;
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const match =
-          t.id.toLowerCase().includes(q) ||
-          t.subject.toLowerCase().includes(q) ||
-          t.user.name.toLowerCase().includes(q) ||
-          t.user.code.toLowerCase().includes(q);
-        if (!match) return false;
-      }
+  // Reset pagination when filters change
+  useEffect(() => {
+    setCurrentCursor(undefined);
+    setCursorStack([]);
+  }, [debouncedSearch, categoryFilter, priorityFilter, statusFilter]);
 
-      if (categoryFilter !== "ALL" && t.category !== categoryFilter) return false;
-      if (priorityFilter !== "ALL" && t.priority !== priorityFilter) return false;
-      if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
+  const fetchTickets = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError(null);
+    try {
+      const res = await getAdminCasesApi({
+        kind: "SUPPORT",
+        q: debouncedSearch.trim() || undefined,
+        category: categoryFilter !== "ALL" ? categoryFilter : undefined,
+        priority: toBackendPriority(priorityFilter),
+        status: toBackendStatus(statusFilter),
+        limit: 25,
+        cursor: currentCursor,
+      });
+      setTickets((res.items || []).map(mapBackendCaseToAdminSupportTicket));
+      setTotalCount(res.totalCount ?? res.items?.length ?? 0);
+      setNextCursor(res.nextCursor || null);
+    } catch (err) {
+      setFetchError(errorMessage(err));
+      setTickets([]);
+      setTotalCount(0);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentCursor, debouncedSearch, categoryFilter, priorityFilter, statusFilter]);
 
-      return true;
-    });
-  }, [tickets, onlyBreached, searchQuery, categoryFilter, priorityFilter, statusFilter]);
+  useEffect(() => {
+    fetchTickets();
+  }, [fetchTickets, refreshTrigger]);
 
-  const breachedCount = useMemo(() => tickets.filter((t) => t.isBreachedSLA).length, [tickets]);
+  // Queue stats for the SLA banner
+  useEffect(() => {
+    let isMounted = true;
+    getAdminCasesStatsApi()
+      .then((res) => {
+        if (isMounted) setStats(res);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshTrigger]);
 
-  const handleResolveTicket = (ticketId: string) => {
-    setTickets((prev) =>
-      prev.map((t) => (t.id === ticketId ? { ...t, status: "Resolved" as const } : t))
-    );
-    setSelectedTicket(null);
-    toast.success(`Ticket ${ticketId} marked as resolved!`);
+  const refreshAll = () => setRefreshTrigger((prev) => prev + 1);
+
+  // SLA breach is only surfaced per-row by the API (no server-side breach filter),
+  // so this reflects the currently loaded page.
+  const breachedCount = tickets.filter((t) => t.isBreachedSLA).length;
+  const visibleTickets = onlyBreached ? tickets.filter((t) => t.isBreachedSLA) : tickets;
+
+  const avgResolution = formatAvgResolution(
+    stats?.avgResolutionHours ?? stats?.averageResolutionHours
+  );
+
+  const handleResolveTicket = async (ticketId: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await resolveCaseApi(ticketId, "CLOSE", "Support ticket resolved by operations admin.");
+      toast.success(`Ticket ${ticketId} marked as resolved.`);
+      setSelectedTicket(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSendTicketReply = () => {
-    if (!replyText.trim() || !selectedTicket) return;
-    toast.success(`Reply sent to ${selectedTicket.user.name}`);
-    setReplyText("");
-    setSelectedTicket(null);
+  const handleSendTicketReply = async () => {
+    if (!replyText.trim() || !selectedTicket || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await postCaseMessageApi(selectedTicket.id, replyText.trim(), "PARTICIPANTS");
+      toast.success(`Reply sent to ${selectedTicket.user.name}.`);
+      setReplyText("");
+      setSelectedTicket(null);
+      refreshAll();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleExportCSV = () => {
     const headers = ["Ticket ID", "Subject", "User", "Role", "Category", "Priority", "Status", "Assigned", "Created", "Wait Time"];
-    const rows = filteredTickets.map((t) => [
+    const rows = visibleTickets.map((t) => [
       t.id,
       `"${t.subject}"`,
       `"${t.user.name}"`,
@@ -80,6 +192,20 @@ export function OpsSupportView() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handlePrevPage = () => {
+    if (cursorStack.length === 0 || isLoading) return;
+    const newStack = [...cursorStack];
+    const prevCursor = newStack.pop();
+    setCursorStack(newStack);
+    setCurrentCursor(prevCursor || undefined);
+  };
+
+  const handleNextPage = () => {
+    if (!nextCursor || isLoading) return;
+    setCursorStack((prev) => [...prev, currentCursor || ""]);
+    setCurrentCursor(nextCursor);
   };
 
   return (
@@ -130,7 +256,10 @@ export function OpsSupportView() {
               {breachedCount} tickets breaching first-response SLA
             </h4>
             <p className="text-[11px] text-amber-800">
-              Average wait time 3.7 hrs including two high-priority payment complaints.
+              {typeof stats?.open === "number" ? `${stats.open} tickets currently open. ` : ""}
+              {avgResolution
+                ? `Average resolution time ${avgResolution}.`
+                : "Live SLA and resolution timings are tracked by the support engine."}
             </p>
           </div>
         </div>
@@ -213,6 +342,13 @@ export function OpsSupportView() {
         />
       </div>
 
+      {/* Fetch Error */}
+      {fetchError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {fetchError}
+        </div>
+      )}
+
       {/* Support Tickets Data Table */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -231,14 +367,20 @@ export function OpsSupportView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredTickets.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-neutral-400">
+                    Loading support queue...
+                  </td>
+                </tr>
+              ) : visibleTickets.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-neutral-400">
                     No support tickets match the current filters.
                   </td>
                 </tr>
               ) : (
-                filteredTickets.map((t) => (
+                visibleTickets.map((t) => (
                   <tr key={t.id} className="hover:bg-neutral-50/80 transition-colors">
                     {/* ID & Subject */}
                     <td className="py-3.5 px-4 font-semibold">
@@ -347,6 +489,32 @@ export function OpsSupportView() {
             </tbody>
           </table>
         </div>
+
+        {/* Table Footer */}
+        <div className="p-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 bg-neutral-50/50">
+          <span>
+            Showing {visibleTickets.length} of {totalCount} tickets
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrevPage}
+              disabled={cursorStack.length === 0 || isLoading}
+              className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-700 font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              Prev
+            </button>
+            <span className="font-semibold text-neutral-700">Page {cursorStack.length + 1}</span>
+            <button
+              type="button"
+              onClick={handleNextPage}
+              disabled={!nextCursor || isLoading}
+              className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-700 font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              Next
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Ticket Quick Inspection & Resolution Drawer */}
@@ -390,7 +558,7 @@ export function OpsSupportView() {
                   Message Thread
                 </span>
                 <div className="p-3.5 bg-neutral-50/80 rounded-xl border border-neutral-100 text-xs text-neutral-800 leading-relaxed">
-                  "{selectedTicket.lastMessageSnippet}"
+                  &quot;{selectedTicket.lastMessageSnippet}&quot;
                 </div>
               </div>
 
@@ -423,7 +591,8 @@ export function OpsSupportView() {
               <button
                 type="button"
                 onClick={() => handleResolveTicket(selectedTicket.id)}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                disabled={isSubmitting}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition-colors"
               >
                 Mark Resolved
               </button>
@@ -438,7 +607,7 @@ export function OpsSupportView() {
                 <button
                   type="button"
                   onClick={handleSendTicketReply}
-                  disabled={!replyText.trim()}
+                  disabled={!replyText.trim() || isSubmitting}
                   className="px-4 py-2 rounded-xl text-xs font-bold bg-[#001B40] text-white hover:bg-[#074292] disabled:opacity-50"
                 >
                   Send reply

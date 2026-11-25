@@ -1,10 +1,88 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-24 (Admin Jobs Module Live API Integration Complete: Jobs List, Attention Filter, Details Drawer, Escrow Actions, Dispute Arbitration, Admin Login Redirection Fixed, Strict Type Safety)*
+*Last updated: 2026-11-26 (Finance & Dispute Stats Wiring Fixes)*
 
 ---
 
-## 0. Latest Session — Admin Jobs Module API Integration & Login Redirection
+## 0. Latest Session — Finance & Dispute Stats Wiring Fixes
+
+### A. Dispute Stats (`admin-cases` + `OpsDisputesView`)
+- `BackendAdminCasesStats` now includes `escrowHeldKobo` and treats `averageResolutionHours` as the canonical average-resolution field.
+- The dispute "In escrow" KPI now reads `stats.escrowHeldKobo` (falls back to the legacy `disputedEscrowKobo` / `disputedEscrowTotalKobo`); "Avg resolution" reads `avgResolutionHours ?? averageResolutionHours`.
+
+### B. Withdrawals 400 Bad Request (`OpsSidebar` + `admin-finance`)
+- The backend withdrawal status enum is `REQUESTED | APPROVED | PROCESSING | SUCCESS | FAILED | REVERSED | REJECTED | CANCELLED | OTP` — `PENDING` and `FLAGGED` are NOT accepted as filter values.
+- `OpsSidebar` now counts the actionable queue with `getAdminWithdrawalsQueueApi({ status: "REQUESTED", limit: 1 })`.
+- `mapBackendWithdrawalToAdminWithdrawal` aligned to map that enum → the frontend `AdminWithdrawal["status"]` union.
+
+### C. Platform Revenue Graph + Wallet KPIs (`OpsFinanceView`)
+- The revenue-trend chart was previously a **hardcoded** static SVG path; it now renders `overview.trend` (gross `grossKobo` line + commission `feeKobo` line + gradient area) with a "no trend data" fallback and a legend.
+- Revenue KPI cards (GMV, Net Platform Revenue, Disputed/In Escrow, Net Settled Profit) read from `overview` (`grossVolumeKobo`, `platformFeeKobo`, `pendingEscrowKobo`, `walletLiquidityKobo`).
+- Wallet KPI cards now prefer the wallet-activity `summary` (`walletReservedKobo`, `escrowHeldKobo`, `walletAvailableKobo`) via `walletReservedDisplay` / `escrowHeldDisplay` / `walletAvailableDisplay`, falling back to the finance `overview` values when the summary is absent. `BackendWalletActivityResponse.summary` corrected to the real field names (`walletAvailableKobo` was previously assumed to be `walletLiquidityKobo`).
+
+### D. Verification
+- `npx tsc --noEmit` → 0 errors.
+
+---
+
+## 0. Prior Session — Reviews & Trust & Safety Module API Integration
+
+### A. API Client Modules
+1. **`lib/api/admin-reviews.ts`** (Admin Reviews & Ratings contract, `/api/v1/admin/reviews/*`):
+   - `getAdminReviewsStatsApi()` (`GET /admin/reviews/stats` → `{ reported, underReview, total }`).
+   - `getAdminReviewsApi(params)` (`GET /admin/reviews` with `q`, `reportStatus` (`ALL|REPORTED|UNDER_REVIEW|CLEAN|HIDDEN`), `tradeId`, `rating`, `limit`, `cursor`).
+   - `getAdminReviewDetailApi(reviewId)` (`GET /admin/reviews/{reviewId}`).
+   - `exportAdminReviewsCsvApi(params)` (`GET /admin/reviews/export`, CSV blob).
+   - `moderateAdminReviewApi(reviewId, verdict, reason)` (`PATCH /admin/reviews/{reviewId}/moderation`; verdicts `KEEP_CLEAN|HIDE|UNDER_REVIEW|STRIKE_REVIEWER`).
+   - `reportReviewApi(reviewId, reason)` (`POST /reviews/{reviewId}/report`).
+   - `mapBackendReviewToAdminReview` adapter.
+2. **`lib/api/admin-cases.ts`** (Admin Disputes, Support & Safety contract, `/api/v1/admin/cases/*`):
+   - `getAdminCasesStatsApi()`, `getAdminCasesApi(params)` (`q`, `kind`, `category`, `priority`, `status`, `assignedToMe`, `limit`, `cursor`), `getAdminDisputesApi`, `getAdminIncidentsApi`.
+   - `getAdminCaseDetailApi(caseId)` (shared dispute/incident/ticket detail).
+   - Actions: `assignCaseApi`, `updateCaseStatusApi`, `requestCaseInfoApi`, `postCaseMessageApi`, `escalateCaseApi`, `resolveCaseApi`, `arbitrateDisputeApi`, `addCaseFindingApi`.
+   - Adapters: `mapBackendCaseToAdminDispute`, `mapBackendCaseToAdminDisputeSummary`, `mapBackendCaseToAdminSupportTicket`, `mapBackendCaseToAdminSafetyIncident` (kobo → Naira).
+   - Both modules exported through `lib/api/index.ts`. Renamed the cases-layer `ArbitrateDisputePayload` → `AdminCaseArbitrateDisputePayload` to avoid a barrel-export collision with the jobs module.
+
+### B. Views Rewired to Live Data (no dummy data)
+- **`OpsReviewsView.tsx`** — live stats, filtered/paginated queue, debounced search, dynamic trade options, CSV export, and moderation verdicts through the detail drawer (`OpsReviewDetailDrawer.tsx`).
+- **`OpsDisputesView.tsx`** — live dispute queue + stats.
+- **`OpsSupportView.tsx`** — support inbox from `getAdminCasesApi({ kind: "SUPPORT" })`; live SLA banner from `getAdminCasesStatsApi`; reply posts to `postCaseMessageApi`; resolve calls `resolveCaseApi(..., "CLOSE", ...)`.
+- **`OpsSafetyView.tsx`** — safety queue from `getAdminCasesApi({ kind: "SAFETY" })`; critical alert from `getAdminIncidentsApi({ priority: "CRITICAL" })`; findings via `addCaseFindingApi`; resolve via `resolveCaseApi(..., "CLOSE", ...)`.
+- **`OpsDisputeDetailView.tsx`** — prop changed from `dispute: AdminDispute` to `caseId: string`; fetches via `getAdminCaseDetailApi` + `mapBackendCaseToAdminDispute`; wires message, arbitrate, refund, escalate, and request-info actions.
+- **`app/(admin)/ops/disputes/[id]/page.tsx`** — migrated to `<OpsDisputeDetailView caseId={id} />` (mock sourcing removed).
+- **`OpsSidebar.tsx`** — Support (open `SUBMITTED` support cases), Safety (`openIncidents`), and Reviews (`reported + underReview`) badges now dynamic.
+
+### C. Removed Dummy Data
+- Deleted `features/admin/mockReviewsData.ts` and `features/admin/mockDisputesData.ts` (no remaining references).
+
+### D. Known UI Gaps Not Covered by the API (flagged to user)
+1. **No server-side SLA-breach filter** — the support "breached" filter/banner count is computed client-side over the loaded page only (`getAdminCasesStatsApi` does not expose a breach count).
+2. **No CSV export endpoint for cases** — dispute/support/safety exports remain client-side over loaded rows.
+3. **No disciplinary-sanction endpoint** — `FREEZE_PAYOUTS` / `SUSPEND_ACCOUNT` / `FORMAL_WARNING` are recorded as `INTERNAL` case messages (audit-visible) instead of executing a sanction.
+4. **Platform-fee figures** in the dispute money-impact preview have no API source — a 10% estimate is shown and labelled "est."
+5. **`isAfterProof` evidence classification** is adapter-derived, not returned by the API.
+6. **`assignCaseApi` / `updateCaseStatusApi` exist** but no UI trigger was added (no design affordance).
+
+### E. Verification
+- `npx tsc --noEmit` → 0 errors.
+
+---
+
+## 1. Prior Session — Finance Sidebar Dynamic Counts & Admin Session Expiry Redirect
+
+1. **Dynamic Sidebar Badges (`features/admin/components/OpsSidebar.tsx`)**:
+   - Replaced the hardcoded `Withdrawals` (5) and `Refunds` (2) badges with live counts fetched from the finance queues.
+   - `Withdrawals`: sums live `totalCount` for `PENDING` + `FLAGGED` statuses via `getAdminWithdrawalsQueueApi({ status, limit: 1 })`, matching the finance tab's actionable-queue semantics.
+   - `Refunds`: fetches `getAdminRefundsQueueApi({ limit: 100 })` and counts items whose mapped status is `Pending` (via `mapBackendRefundToAdminRefund`).
+   - Counts refresh on route change alongside the existing verification/dispute badges; failures are swallowed silently.
+
+2. **Admin Session Expiry Redirect (`lib/api/client.ts`, `components/shared/AuthProvider.tsx`)**:
+   - The unauthorized (401) fallback previously treated `/ops/*` and `/admin/*` as public routes, so an expired token on the Operations Console never redirected to login.
+   - Removed `/ops` and `/admin` from the `isPublicRoute` allow-list in both the axios 401 handlers (`client.ts`) and the `setOnAuthFailure` callback (`AuthProvider.tsx`), so an expired/invalid session on the admin console now hard-redirects to `/login`.
+
+---
+
+## 1. Prior Session — Admin Jobs Module API Integration & Login Redirection
 
 ### A. Core Deliverables & Live Endpoints Integrated
 1. **API Client Module (`lib/api/admin-jobs.ts`)**:

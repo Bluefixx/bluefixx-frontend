@@ -6,6 +6,13 @@ import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { getAdminVerificationStatsApi } from "@/lib/api/admin-verification";
 import { getAdminJobsApi } from "@/lib/api/admin-jobs";
+import {
+  getAdminWithdrawalsQueueApi,
+  getAdminRefundsQueueApi,
+  mapBackendRefundToAdminRefund,
+} from "@/lib/api/admin-finance";
+import { getAdminCasesStatsApi, getAdminCasesApi } from "@/lib/api/admin-cases";
+import { getAdminReviewsStatsApi } from "@/lib/api/admin-reviews";
 
 interface OpsSidebarProps {
   onCloseMobile?: () => void;
@@ -40,6 +47,11 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
   // Dynamic badge counts from live APIs
   const [pendingVerificationCount, setPendingVerificationCount] = useState<number>(0);
   const [disputedJobsCount, setDisputedJobsCount] = useState<number>(0);
+  const [pendingWithdrawalsCount, setPendingWithdrawalsCount] = useState<number>(0);
+  const [pendingRefundsCount, setPendingRefundsCount] = useState<number>(0);
+  const [openSupportCount, setOpenSupportCount] = useState<number>(0);
+  const [openSafetyCount, setOpenSafetyCount] = useState<number>(0);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState<number>(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -63,6 +75,63 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
         if (typeof res.totalCount === "number") {
           setDisputedJobsCount(res.totalCount);
         }
+      })
+      .catch(() => {
+        // Silently handled
+      });
+
+    // Load withdrawals awaiting admin action (backend status: REQUESTED)
+    getAdminWithdrawalsQueueApi({ status: "REQUESTED", limit: 1 })
+      .then((res) => {
+        if (!isMounted) return;
+        setPendingWithdrawalsCount(res.totalCount || 0);
+      })
+      .catch(() => {
+        // Silently handled
+      });
+
+    // Load pending refunds count
+    getAdminRefundsQueueApi({ limit: 100 })
+      .then((res) => {
+        if (!isMounted) return;
+        const pending = (res.items || []).filter(
+          (item) => mapBackendRefundToAdminRefund(item).status === "Pending"
+        ).length;
+        setPendingRefundsCount(pending);
+      })
+      .catch(() => {
+        // Silently handled
+      });
+
+    // Load open support tickets (kind=SUPPORT, awaiting first review)
+    getAdminCasesApi({ kind: "SUPPORT", status: "SUBMITTED", limit: 1 })
+      .then((res) => {
+        if (!isMounted) return;
+        if (typeof res.totalCount === "number") {
+          setOpenSupportCount(res.totalCount);
+        }
+      })
+      .catch(() => {
+        // Silently handled
+      });
+
+    // Load open safety incidents and pending (reported + under review) reviews
+    getAdminCasesStatsApi()
+      .then((stats) => {
+        if (!isMounted) return;
+        if (typeof stats.openIncidents === "number") {
+          setOpenSafetyCount(stats.openIncidents);
+        }
+      })
+      .catch(() => {
+        // Silently handled
+      });
+
+    getAdminReviewsStatsApi()
+      .then((stats) => {
+        if (!isMounted) return;
+        const pending = (stats.reported || 0) + (stats.underReview || 0);
+        setPendingReviewsCount(pending);
       })
       .catch(() => {
         // Silently handled
@@ -185,8 +254,8 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
           ),
           subItems: [
             { name: "All transactions", href: "/ops/finance", paramTab: "all" },
-            { name: "Withdrawals", href: "/ops/finance?tab=withdrawals", paramTab: "withdrawals", badge: 5, badgeColor: "red" },
-            { name: "Refunds", href: "/ops/finance?tab=refunds", paramTab: "refunds", badge: 2, badgeColor: "orange" },
+            { name: "Withdrawals", href: "/ops/finance?tab=withdrawals", paramTab: "withdrawals", badge: pendingWithdrawalsCount, badgeColor: "red" },
+            { name: "Refunds", href: "/ops/finance?tab=refunds", paramTab: "refunds", badge: pendingRefundsCount, badgeColor: "orange" },
             { name: "Platform revenue", href: "/ops/finance?tab=revenue", paramTab: "revenue" },
             { name: "Wallet activity", href: "/ops/finance?tab=wallet", paramTab: "wallet" },
           ],
@@ -208,14 +277,14 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
           ),
           subItems: [
             { name: "Disputes", href: "/ops/disputes" },
-            { name: "Support tickets", href: "/ops/support", badge: 12, badgeColor: "orange" },
-            { name: "Safety / incidents", href: "/ops/safety", badge: 4, badgeColor: "red" },
+            { name: "Support tickets", href: "/ops/support", badge: openSupportCount, badgeColor: "orange" },
+            { name: "Safety / incidents", href: "/ops/safety", badge: openSafetyCount, badgeColor: "red" },
           ],
         },
         {
           name: "Reviews & ratings",
           href: "/ops/reviews",
-          badge: 3,
+          badge: pendingReviewsCount,
           badgeColor: "orange",
           icon: () => (
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

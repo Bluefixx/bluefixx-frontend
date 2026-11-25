@@ -1,68 +1,206 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { MOCK_ADMIN_REVIEWS } from "../mockReviewsData";
-import { AdminReview, ReviewReportStatus } from "../types";
+import toast from "react-hot-toast";
+import { AdminReview } from "../types";
 import { OpsDropdown, OpsDropdownOption } from "./OpsDropdown";
 import { OpsReviewDetailDrawer } from "./OpsReviewDetailDrawer";
+import {
+  getAdminReviewsApi,
+  getAdminReviewsStatsApi,
+  moderateAdminReviewApi,
+  exportAdminReviewsCsvApi,
+  mapBackendReviewToAdminReview,
+  BackendAdminReviewStats,
+  BackendReviewModerationVerdict,
+  BackendReviewReportStatusFilter,
+} from "@/lib/api/admin-reviews";
+import { getAdminTradesApi } from "@/lib/api/admin-categories";
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+function toBackendReportStatus(
+  value: string
+): BackendReviewReportStatusFilter | undefined {
+  if (value === "Reported") return "REPORTED";
+  if (value === "Under Review") return "UNDER_REVIEW";
+  if (value === "Clean") return "CLEAN";
+  if (value === "Hidden") return "HIDDEN";
+  return undefined;
+}
 
 export function OpsReviewsView() {
-  const [reviews, setReviews] = useState<AdminReview[]>(MOCK_ADMIN_REVIEWS);
+  const [reviews, setReviews] = useState<AdminReview[]>([]);
+  const [stats, setStats] = useState<BackendAdminReviewStats | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
+  // Pagination
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [currentCursor, setCurrentCursor] = useState<string | undefined>(undefined);
+
+  // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [reportStatusFilter, setReportStatusFilter] = useState("ALL");
   const [tradeFilter, setTradeFilter] = useState("ALL");
   const [ratingFilter, setRatingFilter] = useState("ALL");
+  const [tradeOptions, setTradeOptions] = useState<OpsDropdownOption[]>([]);
 
+  // Drawer
   const [selectedReview, setSelectedReview] = useState<AdminReview | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
 
-  // Filter reported banner click
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setCurrentCursor(undefined);
+    setCursorStack([]);
+  }, [debouncedSearch, reportStatusFilter, tradeFilter, ratingFilter]);
+
+  // Load real trades to populate the trade filter (ids, not names)
+  useEffect(() => {
+    let isMounted = true;
+    getAdminTradesApi({ limit: 100 })
+      .then((res) => {
+        if (!isMounted) return;
+        const options: OpsDropdownOption[] = [{ label: "Trade (All)", value: "ALL" }];
+        (res.items || []).forEach((trade) => {
+          options.push({ label: trade.name, value: trade.id });
+        });
+        setTradeOptions(options);
+      })
+      .catch(() => {
+        // Non-fatal: trade filter simply stays empty
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Load review queue
+  const fetchReviews = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError(null);
+    try {
+      const res = await getAdminReviewsApi({
+        limit: 30,
+        cursor: currentCursor,
+        q: debouncedSearch.trim() || undefined,
+        reportStatus: toBackendReportStatus(reportStatusFilter),
+        tradeId: tradeFilter !== "ALL" ? tradeFilter : undefined,
+        rating: ratingFilter !== "ALL" ? Number(ratingFilter) : undefined,
+      });
+      setReviews((res.items || []).map(mapBackendReviewToAdminReview));
+      setTotalCount(typeof res.totalCount === "number" ? res.totalCount : res.items?.length ?? 0);
+      setNextCursor(res.nextCursor || null);
+    } catch (err) {
+      setFetchError(errorMessage(err));
+      setReviews([]);
+      setTotalCount(0);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentCursor, debouncedSearch, reportStatusFilter, tradeFilter, ratingFilter]);
+
+  useEffect(() => {
+    fetchReviews();
+  }, [fetchReviews, refreshTrigger]);
+
+  // Load queue stats
+  useEffect(() => {
+    let isMounted = true;
+    getAdminReviewsStatsApi()
+      .then((res) => {
+        if (!isMounted) return;
+        setStats(res);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshTrigger]);
+
+  const reportedCount = (stats?.reported ?? 0) + (stats?.underReview ?? 0);
+
   const handleFilterReported = () => {
     setReportStatusFilter("Reported");
   };
 
-  // Toggle quick hide/unhide
-  const handleToggleHide = (reviewId: string) => {
-    setReviews((prev) =>
-      prev.map((rev) => {
-        if (rev.id === reviewId) {
-          const nextStatus: ReviewReportStatus = rev.reportStatus === "Hidden" ? "Clean" : "Hidden";
-          return { ...rev, reportStatus: nextStatus };
-        }
-        return rev;
-      })
-    );
+  const refreshAll = () => setRefreshTrigger((prev) => prev + 1);
+
+  // Quick hide / restore
+  const handleToggleHide = async (review: AdminReview) => {
+    const hiding = review.reportStatus !== "Hidden";
+    const verdict: BackendReviewModerationVerdict = hiding ? "HIDE" : "KEEP_CLEAN";
+    try {
+      await moderateAdminReviewApi(review.id, {
+        verdict,
+        reason: hiding
+          ? "Review hidden from the public worker profile by operations admin."
+          : "Review restored to the public worker profile by operations admin.",
+      });
+      toast.success(hiding ? "Review hidden from public profile." : "Review restored.");
+      refreshAll();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
   };
 
-  // Update review from investigation drawer
-  const handleUpdateStatus = (reviewId: string, newStatus: ReviewReportStatus) => {
-    setReviews((prev) =>
-      prev.map((rev) => (rev.id === reviewId ? { ...rev, reportStatus: newStatus } : rev))
-    );
+  // Moderation from investigation drawer
+  const handleModerate = async (
+    reviewId: string,
+    verdict: BackendReviewModerationVerdict,
+    reason: string
+  ) => {
+    await moderateAdminReviewApi(reviewId, { verdict, reason });
+    refreshAll();
   };
 
-  // Export CSV
-  const handleExportCSV = () => {
-    const headers = ["Review ID", "Stars", "Review Text", "Reviewer", "Reviewed Worker", "Job ID", "Date", "Status"];
-    const rows = filteredReviews.map((r) => [
-      r.id,
-      r.stars,
-      `"${r.reviewText.replace(/"/g, '""')}"`,
-      r.reviewerName,
-      r.reviewedUserName,
-      r.jobId,
-      r.date,
-      r.reportStatus,
-    ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `bluefixx_reviews_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleExportCSV = async () => {
+    try {
+      const blob = await exportAdminReviewsCsvApi();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `bluefixx_reviews_${new Date().toISOString().slice(0, 10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Reviews exported to CSV successfully.");
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const handlePrevPage = () => {
+    if (cursorStack.length === 0 || isLoading) return;
+    const newStack = [...cursorStack];
+    const prevCursor = newStack.pop();
+    setCursorStack(newStack);
+    setCurrentCursor(prevCursor || undefined);
+  };
+
+  const handleNextPage = () => {
+    if (!nextCursor || isLoading) return;
+    setCursorStack((prev) => [...prev, currentCursor || ""]);
+    setCurrentCursor(nextCursor);
   };
 
   // Filter options
@@ -74,16 +212,6 @@ export function OpsReviewsView() {
     { label: "Hidden", value: "Hidden" },
   ];
 
-  const tradeOptions: OpsDropdownOption[] = [
-    { label: "Master Artisan", value: "ALL" },
-    { label: "Plumbing", value: "Plumbing" },
-    { label: "Carpentry", value: "Carpentry" },
-    { label: "Mechanic", value: "Mechanic" },
-    { label: "Welding", value: "Welding" },
-    { label: "Solar installation", value: "Solar installation" },
-    { label: "Masonry", value: "Masonry" },
-  ];
-
   const ratingOptions: OpsDropdownOption[] = [
     { label: "Rating", value: "ALL" },
     { label: "5 Stars", value: "5" },
@@ -93,35 +221,14 @@ export function OpsReviewsView() {
     { label: "1 Star", value: "1" },
   ];
 
-  // Filtering
-  const filteredReviews = useMemo(() => {
-    return reviews.filter((rev) => {
-      if (reportStatusFilter !== "ALL" && rev.reportStatus !== reportStatusFilter) {
-        return false;
-      }
-      if (tradeFilter !== "ALL" && rev.trade !== tradeFilter) {
-        return false;
-      }
-      if (ratingFilter !== "ALL" && String(rev.stars) !== ratingFilter) {
-        return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesText = rev.reviewText.toLowerCase().includes(q);
-        const matchesReviewer = rev.reviewerName.toLowerCase().includes(q);
-        const matchesReviewed = rev.reviewedUserName.toLowerCase().includes(q);
-        const matchesJob = rev.jobId.toLowerCase().includes(q);
-        if (!matchesText && !matchesReviewer && !matchesReviewed && !matchesJob) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [reviews, reportStatusFilter, tradeFilter, ratingFilter, searchQuery]);
-
-  const reportedCount = useMemo(() => {
-    return reviews.filter((r) => r.reportStatus === "Reported" || r.reportStatus === "Under Review").length;
-  }, [reviews]);
+  const hasActiveFilters = useMemo(
+    () =>
+      Boolean(searchQuery) ||
+      reportStatusFilter !== "ALL" ||
+      tradeFilter !== "ALL" ||
+      ratingFilter !== "ALL",
+    [searchQuery, reportStatusFilter, tradeFilter, ratingFilter]
+  );
 
   return (
     <div className="space-y-6">
@@ -147,7 +254,7 @@ export function OpsReviewsView() {
               Reported reviews awaiting moderation
             </h2>
             <p className="text-xs text-neutral-600 mt-0.5">
-              Two are flagged for suspicious rating patterns from newly created accounts.
+              {stats?.underReview ?? 0} under active review · {stats?.total ?? totalCount} reviews on record.
             </p>
           </div>
         </div>
@@ -185,9 +292,9 @@ export function OpsReviewsView() {
             onChange={setReportStatusFilter}
           />
 
-          {/* Trade / Master Artisan Dropdown */}
+          {/* Trade Dropdown (real trade ids) */}
           <OpsDropdown
-            options={tradeOptions}
+            options={tradeOptions.length > 0 ? tradeOptions : [{ label: "Trade (All)", value: "ALL" }]}
             value={tradeFilter}
             onChange={setTradeFilter}
           />
@@ -199,7 +306,7 @@ export function OpsReviewsView() {
             onChange={setRatingFilter}
           />
 
-          {(searchQuery || reportStatusFilter !== "ALL" || tradeFilter !== "ALL" || ratingFilter !== "ALL") && (
+          {hasActiveFilters && (
             <button
               type="button"
               onClick={() => {
@@ -230,6 +337,13 @@ export function OpsReviewsView() {
         </button>
       </div>
 
+      {/* Fetch Error */}
+      {fetchError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {fetchError}
+        </div>
+      )}
+
       {/* Reviews Table */}
       <div className="bg-white rounded-2xl border border-neutral-200 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -246,14 +360,20 @@ export function OpsReviewsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredReviews.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="text-center py-12 text-neutral-400 text-xs">
+                    Loading review queue...
+                  </td>
+                </tr>
+              ) : reviews.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="text-center py-12 text-neutral-400 text-xs">
                     No reviews match the selected criteria.
                   </td>
                 </tr>
               ) : (
-                filteredReviews.map((rev) => {
+                reviews.map((rev) => {
                   return (
                     <tr key={rev.id} className="hover:bg-neutral-50/60 transition-colors">
                       {/* Review & Stars */}
@@ -346,7 +466,7 @@ export function OpsReviewsView() {
 
                           <button
                             type="button"
-                            onClick={() => handleToggleHide(rev.id)}
+                            onClick={() => handleToggleHide(rev)}
                             title={rev.reportStatus === "Hidden" ? "Unhide review" : "Hide review"}
                             className="p-1.5 rounded-lg border border-neutral-300 text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100 cursor-pointer"
                           >
@@ -375,23 +495,25 @@ export function OpsReviewsView() {
         {/* Footer Pagination */}
         <div className="p-4 border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500">
           <span>
-            1–{filteredReviews.length} of {filteredReviews.length}
+            Showing {reviews.length} of {totalCount} reviews
           </span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled
-              className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-400 text-xs font-semibold cursor-not-allowed"
+              onClick={handlePrevPage}
+              disabled={cursorStack.length === 0 || isLoading}
+              className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white text-neutral-700 text-xs font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               &lt; Prev
             </button>
             <span className="px-2 py-1 text-xs font-semibold text-neutral-700">
-              Page 1 of 1
+              Page {cursorStack.length + 1}
             </span>
             <button
               type="button"
-              disabled
-              className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-neutral-100 text-neutral-400 text-xs font-semibold cursor-not-allowed"
+              onClick={handleNextPage}
+              disabled={!nextCursor || isLoading}
+              className="px-2.5 py-1 rounded-lg border border-neutral-200 bg-white text-neutral-700 text-xs font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               Next &gt;
             </button>
@@ -407,7 +529,7 @@ export function OpsReviewsView() {
           setIsDrawerOpen(false);
           setSelectedReview(null);
         }}
-        onUpdateStatus={handleUpdateStatus}
+        onModerate={handleModerate}
       />
     </div>
   );

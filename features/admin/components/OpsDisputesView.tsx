@@ -1,59 +1,162 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AdminDispute } from "../types";
-import { MOCK_ADMIN_DISPUTES } from "../mockDisputesData";
 import { OpsDropdown } from "./OpsDropdown";
+import { formatNaira } from "@/lib/utils/currency";
+import {
+  getAdminCasesApi,
+  getAdminCasesStatsApi,
+  getAdminDisputesApi,
+  mapBackendCaseToAdminDisputeSummary,
+  BackendAdminCasesStats,
+  BackendCasePriority,
+  BackendCaseStatus,
+} from "@/lib/api/admin-cases";
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+function toBackendStatus(value: string): BackendCaseStatus | undefined {
+  if (value === "OPEN") return "SUBMITTED";
+  if (
+    value === "UNDER_REVIEW" ||
+    value === "AWAITING_RESPONSE" ||
+    value === "ESCALATED" ||
+    value === "RESOLVED"
+  ) {
+    return value;
+  }
+  return undefined;
+}
+
+function toBackendPriority(value: string): BackendCasePriority | undefined {
+  if (value === "CRITICAL") return "CRITICAL";
+  if (value === "HIGH") return "HIGH";
+  if (value === "MEDIUM") return "MEDIUM";
+  if (value === "LOW") return "LOW";
+  return undefined;
+}
+
+function formatAvgResolution(hours?: number): string {
+  if (typeof hours !== "number" || isNaN(hours)) return "—";
+  if (hours < 24) return `${hours.toFixed(1)} hrs`;
+  return `${(hours / 24).toFixed(1)} days`;
+}
 
 export function OpsDisputesView() {
-  const [disputes] = useState<AdminDispute[]>(MOCK_ADMIN_DISPUTES);
+  const [disputes, setDisputes] = useState<AdminDispute[]>([]);
+  const [stats, setStats] = useState<BackendAdminCasesStats | null>(null);
+  const [allCount, setAllCount] = useState<number | null>(null);
+  const [assignedCount, setAssignedCount] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [totalCount, setTotalCount] = useState(0);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
+
   const [activeTab, setActiveTab] = useState<"ALL" | "ASSIGNED">("ALL");
+
+  // Pagination
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [cursorStack, setCursorStack] = useState<string[]>([]);
+  const [currentCursor, setCurrentCursor] = useState<string | undefined>(undefined);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
-  // Filtered Disputes
-  const filteredDisputes = useMemo(() => {
-    return disputes.filter((item) => {
-      if (activeTab === "ASSIGNED" && item.assignedAdmin !== "Simeon Daniel") {
-        return false;
-      }
+  // Debounce search
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const match =
-          item.id.toLowerCase().includes(q) ||
-          item.title.toLowerCase().includes(q) ||
-          item.jobId.toLowerCase().includes(q) ||
-          item.jobTitle.toLowerCase().includes(q) ||
-          item.customer.name.toLowerCase().includes(q) ||
-          item.worker.name.toLowerCase().includes(q);
-        if (!match) return false;
-      }
+  // Reset pagination when filters or tab change
+  useEffect(() => {
+    setCurrentCursor(undefined);
+    setCursorStack([]);
+  }, [debouncedSearch, priorityFilter, statusFilter, activeTab]);
 
-      if (priorityFilter !== "ALL" && item.priority !== priorityFilter) return false;
-      if (statusFilter !== "ALL" && item.status !== statusFilter) return false;
+  const fetchDisputes = useCallback(async () => {
+    setIsLoading(true);
+    setFetchError(null);
+    try {
+      const baseParams = {
+        q: debouncedSearch.trim() || undefined,
+        status: toBackendStatus(statusFilter),
+        priority: toBackendPriority(priorityFilter),
+        limit: 25,
+        cursor: currentCursor,
+      };
+      const res =
+        activeTab === "ASSIGNED"
+          ? await getAdminCasesApi({ kind: "DISPUTE", assignedToMe: true, ...baseParams })
+          : await getAdminDisputesApi(baseParams);
+      setDisputes((res.items || []).map(mapBackendCaseToAdminDisputeSummary));
+      setTotalCount(res.totalCount ?? res.items?.length ?? 0);
+      setNextCursor(res.nextCursor || null);
+    } catch (err) {
+      setFetchError(errorMessage(err));
+      setDisputes([]);
+      setTotalCount(0);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [activeTab, currentCursor, debouncedSearch, statusFilter, priorityFilter]);
 
-      return true;
-    });
-  }, [disputes, activeTab, searchQuery, priorityFilter, statusFilter]);
+  useEffect(() => {
+    fetchDisputes();
+  }, [fetchDisputes, refreshTrigger]);
 
-  // Aggregate metrics
-  const totalEscrow = useMemo(
-    () => disputes.reduce((acc, curr) => acc + curr.escrowAmount, 0),
-    [disputes]
-  );
-  const escalatedCount = useMemo(
-    () => disputes.filter((d) => d.status === "ESCALATED").length,
-    [disputes]
-  );
-  const awaitingCount = useMemo(
-    () => disputes.filter((d) => d.status === "AWAITING_RESPONSE").length,
-    [disputes]
-  );
+  // Queue KPIs
+  useEffect(() => {
+    let isMounted = true;
+    getAdminCasesStatsApi()
+      .then((res) => {
+        if (isMounted) setStats(res);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshTrigger]);
+
+  // Tab counts: unfiltered totals for "All" and "Assigned to me"
+  useEffect(() => {
+    let isMounted = true;
+    Promise.all([
+      getAdminDisputesApi({ limit: 1 }),
+      getAdminCasesApi({ kind: "DISPUTE", assignedToMe: true, limit: 1 }),
+    ])
+      .then(([allRes, assignedRes]) => {
+        if (!isMounted) return;
+        setAllCount(allRes.totalCount ?? 0);
+        setAssignedCount(assignedRes.totalCount ?? 0);
+      })
+      .catch(() => {
+        // Non-fatal
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshTrigger]);
+
+  const openDisputes = stats?.openDisputes;
+  const disputedEscrow =
+    stats?.escrowHeldKobo ?? stats?.disputedEscrowKobo ?? stats?.disputedEscrowTotalKobo;
+  const escalatedCount = stats?.escalated;
+  const awaitingCount = stats?.awaiting ?? stats?.awaitingResponse;
+  const avgResolutionHours = stats?.avgResolutionHours ?? stats?.averageResolutionHours;
 
   const handleExportCSV = () => {
     const headers = [
@@ -68,7 +171,7 @@ export function OpsDisputesView() {
       "Assigned Admin",
       "Opened Date",
     ];
-    const rows = filteredDisputes.map((d) => [
+    const rows = disputes.map((d) => [
       d.id,
       `"${d.title}"`,
       d.jobId,
@@ -80,7 +183,9 @@ export function OpsDisputesView() {
       `"${d.assignedAdmin}"`,
       d.openedDate,
     ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const csvContent =
+      "data:text/csv;charset=utf-8," +
+      [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -88,6 +193,20 @@ export function OpsDisputesView() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+  };
+
+  const handlePrevPage = () => {
+    if (cursorStack.length === 0 || isLoading) return;
+    const newStack = [...cursorStack];
+    const prevCursor = newStack.pop();
+    setCursorStack(newStack);
+    setCurrentCursor(prevCursor || undefined);
+  };
+
+  const handleNextPage = () => {
+    if (!nextCursor || isLoading) return;
+    setCursorStack((prev) => [...prev, currentCursor || ""]);
+    setCurrentCursor(nextCursor);
   };
 
   return (
@@ -119,7 +238,7 @@ export function OpsDisputesView() {
                 : "text-neutral-600 hover:text-neutral-900"
             }`}
           >
-            All ({disputes.length})
+            All ({allCount ?? "—"})
           </button>
           <button
             type="button"
@@ -130,7 +249,7 @@ export function OpsDisputesView() {
                 : "text-neutral-600 hover:text-neutral-900"
             }`}
           >
-            Assigned to me (1)
+            Assigned to me ({assignedCount ?? "—"})
           </button>
         </div>
       </div>
@@ -143,7 +262,9 @@ export function OpsDisputesView() {
             Open disputes
           </span>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl font-extrabold text-[#001B40]">{disputes.length}</span>
+            <span className="text-2xl font-extrabold text-[#001B40]">
+              {typeof openDisputes === "number" ? openDisputes : "—"}
+            </span>
             <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
           </div>
         </div>
@@ -154,7 +275,9 @@ export function OpsDisputesView() {
             In escrow
           </span>
           <span className="text-2xl font-extrabold text-[#001B40]">
-            ₦{totalEscrow.toLocaleString()}
+            {disputedEscrow === undefined || disputedEscrow === null
+              ? "—"
+              : formatNaira(disputedEscrow, true)}
           </span>
         </div>
 
@@ -163,7 +286,9 @@ export function OpsDisputesView() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 block mb-1">
             Escalated
           </span>
-          <span className="text-2xl font-extrabold text-red-600">{escalatedCount}</span>
+          <span className="text-2xl font-extrabold text-red-600">
+            {typeof escalatedCount === "number" ? escalatedCount : "—"}
+          </span>
         </div>
 
         {/* Awaiting response */}
@@ -171,7 +296,9 @@ export function OpsDisputesView() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 block mb-1">
             Awaiting response
           </span>
-          <span className="text-2xl font-extrabold text-amber-600">{awaitingCount}</span>
+          <span className="text-2xl font-extrabold text-amber-600">
+            {typeof awaitingCount === "number" ? awaitingCount : "—"}
+          </span>
         </div>
 
         {/* Avg Resolution */}
@@ -179,7 +306,9 @@ export function OpsDisputesView() {
           <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 block mb-1">
             Avg resolution
           </span>
-          <span className="text-2xl font-extrabold text-neutral-800">4.2 days</span>
+          <span className="text-2xl font-extrabold text-neutral-800">
+            {formatAvgResolution(avgResolutionHours)}
+          </span>
         </div>
       </div>
 
@@ -213,6 +342,7 @@ export function OpsDisputesView() {
             onChange={setPriorityFilter}
             options={[
               { label: "Priority (All)", value: "ALL" },
+              { label: "Critical", value: "CRITICAL" },
               { label: "High", value: "HIGH" },
               { label: "Medium", value: "MEDIUM" },
               { label: "Low", value: "LOW" },
@@ -248,6 +378,13 @@ export function OpsDisputesView() {
         </button>
       </div>
 
+      {/* Fetch Error */}
+      {fetchError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          {fetchError}
+        </div>
+      )}
+
       {/* Disputes Data Table */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
@@ -267,14 +404,20 @@ export function OpsDisputesView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredDisputes.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={10} className="py-12 text-center text-neutral-400">
+                    Loading dispute queue...
+                  </td>
+                </tr>
+              ) : disputes.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-12 text-center text-neutral-400">
                     No disputes match the current criteria.
                   </td>
                 </tr>
               ) : (
-                filteredDisputes.map((d) => (
+                disputes.map((d) => (
                   <tr key={d.id} className="hover:bg-neutral-50/80 transition-colors">
                     {/* ID & Title */}
                     <td className="py-3.5 px-4 font-semibold">
@@ -386,13 +529,25 @@ export function OpsDisputesView() {
 
         {/* Table Footer */}
         <div className="p-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 bg-neutral-50/50">
-          <span>Showing {filteredDisputes.length} disputes</span>
+          <span>
+            Showing {disputes.length} of {totalCount} disputes
+          </span>
           <div className="flex items-center gap-2">
-            <button type="button" disabled className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-400 cursor-not-allowed">
+            <button
+              type="button"
+              onClick={handlePrevPage}
+              disabled={cursorStack.length === 0 || isLoading}
+              className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-700 font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
               Prev
             </button>
-            <span className="font-semibold text-neutral-700">1</span>
-            <button type="button" disabled className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-400 cursor-not-allowed">
+            <span className="font-semibold text-neutral-700">Page {cursorStack.length + 1}</span>
+            <button
+              type="button"
+              onClick={handleNextPage}
+              disabled={!nextCursor || isLoading}
+              className="px-2.5 py-1 rounded border border-neutral-200 text-neutral-700 font-semibold hover:bg-neutral-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
               Next
             </button>
           </div>

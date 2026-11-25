@@ -1,16 +1,12 @@
 import { Metadata } from "next";
-import { notFound } from "next/navigation";
 import { OpsDisputeDetailView } from "@/features/admin/components/OpsDisputeDetailView";
-import { MOCK_ADMIN_DISPUTES } from "@/features/admin/mockDisputesData";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
 export function generateStaticParams() {
-  return MOCK_ADMIN_DISPUTES.map((d) => ({
-    id: d.id,
-  }));
+  return [{ id: "00000000-0000-4000-8000-000000000001" }];
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -26,14 +22,5 @@ export default async function OpsDisputeDetailPage({ params }: PageProps) {
   const resolved = await params;
   const id = resolved?.id || "";
 
-  const dispute = id
-    ? MOCK_ADMIN_DISPUTES.find((d) => d.id.toLowerCase() === id.toLowerCase()) ||
-      MOCK_ADMIN_DISPUTES[0]
-    : MOCK_ADMIN_DISPUTES[0];
-
-  if (!dispute) {
-    notFound();
-  }
-
-  return <OpsDisputeDetailView dispute={dispute} />;
+  return <OpsDisputeDetailView caseId={id} />;
 }

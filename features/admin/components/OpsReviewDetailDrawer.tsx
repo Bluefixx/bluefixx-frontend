@@ -2,47 +2,70 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { AdminReview, ReviewReportStatus } from "../types";
+import { AdminReview } from "../types";
+import { BackendReviewModerationVerdict } from "@/lib/api/admin-reviews";
 
 interface OpsReviewDetailDrawerProps {
   review: AdminReview | null;
   isOpen: boolean;
   onClose: () => void;
-  onUpdateStatus: (reviewId: string, newStatus: ReviewReportStatus, reason: string) => void;
+  onModerate: (
+    reviewId: string,
+    verdict: BackendReviewModerationVerdict,
+    reason: string
+  ) => Promise<void>;
+}
+
+type ModerationAction = "clean" | "hide" | "investigating" | "strike";
+
+const ACTION_TO_VERDICT: Record<ModerationAction, BackendReviewModerationVerdict> = {
+  clean: "KEEP_CLEAN",
+  hide: "HIDE",
+  investigating: "UNDER_REVIEW",
+  strike: "STRIKE_REVIEWER",
+};
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message?: unknown }).message;
+    if (typeof m === "string" && m) return m;
+  }
+  return "Could not record the moderation decision. Please try again.";
 }
 
 export function OpsReviewDetailDrawer({
   review,
   isOpen,
   onClose,
-  onUpdateStatus,
+  onModerate,
 }: OpsReviewDetailDrawerProps) {
-  const [selectedAction, setSelectedAction] = useState<"clean" | "hide" | "investigating" | "strike">("clean");
+  const [selectedAction, setSelectedAction] = useState<ModerationAction>("clean");
   const [moderationReason, setModerationReason] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [errorToast, setErrorToast] = useState<string | null>(null);
 
   if (!isOpen || !review) return null;
 
-  const handleApplyAction = (e: React.FormEvent) => {
+  const handleApplyAction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!moderationReason.trim()) return;
+    if (!moderationReason.trim() || isSubmitting) return;
 
+    const verdict = ACTION_TO_VERDICT[selectedAction];
     setIsSubmitting(true);
-    setTimeout(() => {
-      let targetStatus: ReviewReportStatus = "Clean";
-      if (selectedAction === "hide") targetStatus = "Hidden";
-      else if (selectedAction === "investigating") targetStatus = "Under Review";
-      else if (selectedAction === "strike") targetStatus = "Hidden";
-
-      onUpdateStatus(review.id, targetStatus, moderationReason);
-      setIsSubmitting(false);
-      setSuccessToast(`Review status updated to ${targetStatus}`);
+    setErrorToast(null);
+    try {
+      await onModerate(review.id, verdict, moderationReason.trim());
+      setSuccessToast("Moderation decision recorded.");
       setTimeout(() => {
         setSuccessToast(null);
         onClose();
       }, 1200);
-    }, 600);
+    } catch (err) {
+      setErrorToast(errorMessage(err));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -81,6 +104,13 @@ export function OpsReviewDetailDrawer({
             </div>
           )}
 
+          {errorToast && (
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-medium flex items-center gap-2">
+              <span>⚠</span>
+              <span>{errorToast}</span>
+            </div>
+          )}
+
           {/* Star Rating & Review Text Card */}
           <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50/40 space-y-2">
             <div className="flex items-center justify-between">
@@ -112,9 +142,6 @@ export function OpsReviewDetailDrawer({
               <span className="text-[11px] font-semibold text-neutral-400 uppercase">Reviewer</span>
               <p className="text-xs font-bold text-[#001B40] mt-1">{review.reviewerName}</p>
               <span className="text-[11px] text-neutral-500">{review.reviewerRole}</span>
-              <div className="mt-2 text-[10px] text-neutral-400">
-                Subnet: 102.89.44.xx · Account age: 2 days
-              </div>
             </div>
 
             <div className="p-3 rounded-xl border border-neutral-200 bg-white">

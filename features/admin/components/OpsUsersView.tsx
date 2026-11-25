@@ -10,6 +10,7 @@ import {
   mapBackendAccountToAdminUser,
   GetAdminAccountsQueryParams,
 } from "@/lib/api/admin-users";
+import { getAdminVerificationStatsApi } from "@/lib/api/admin-verification";
 import { OpsSuspendModal } from "./OpsSuspendModal";
 import { OpsSendNotificationModal } from "./OpsSendNotificationModal";
 import { OpsUserProfileDrawer } from "./OpsUserProfileDrawer";
@@ -43,6 +44,7 @@ export function OpsUsersView() {
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [totalCount, setTotalCount] = useState<number>(0);
+  const [waitingVerificationCount, setWaitingVerificationCount] = useState<number>(0);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [cursorStack, setCursorStack] = useState<(string | undefined)[]>([]);
   const [currentCursor, setCurrentCursor] = useState<string | undefined>(undefined);
@@ -154,6 +156,9 @@ export function OpsUsersView() {
       const mapped = (res.items || []).map(mapBackendAccountToAdminUser);
       setUsers(mapped);
       setTotalCount(res.totalCount ?? mapped.length);
+      if (currentTab === "pending-verification" && typeof res.totalCount === "number") {
+        setWaitingVerificationCount(res.totalCount);
+      }
       setNextCursor(res.nextCursor || null);
     } catch (err: any) {
       console.error("Failed to load admin accounts:", err);
@@ -175,6 +180,32 @@ export function OpsUsersView() {
     setCurrentCursor(undefined);
     setCursorStack([]);
   }, [currentTab, filterRole, filterVerification, filterAccount, filterLocation, searchQuery]);
+
+  // Load dynamic count of workers waiting on verification
+  useEffect(() => {
+    let isMounted = true;
+    getAdminVerificationStatsApi()
+      .then((stats) => {
+        if (!isMounted) return;
+        if (typeof stats.pending === "number") {
+          setWaitingVerificationCount(stats.pending);
+        }
+      })
+      .catch(() => {
+        getAdminAccountsApi({ role: "ARTISAN", verification: "PENDING", limit: 1 })
+          .then((res) => {
+            if (!isMounted) return;
+            if (typeof res.totalCount === "number") {
+              setWaitingVerificationCount(res.totalCount);
+            }
+          })
+          .catch(() => {});
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Fetch accounts on debounced search or filter/cursor change
   useEffect(() => {
@@ -429,21 +460,23 @@ export function OpsUsersView() {
       <div className="p-4 rounded-2xl border-l-4 border-l-amber-500 border border-neutral-200/90 bg-amber-50/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
         <div className="flex items-start sm:items-center gap-3">
           <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 font-bold text-xs">
-            !
+            {waitingVerificationCount}
           </div>
           <div>
             <span className="font-heading font-bold text-xs sm:text-sm text-[#0F1115]">
               Workers waiting on verification
             </span>
             <p className="text-xs text-neutral-500 mt-0.5">
-              24 new accounts with ID docs that cannot be searched/hired yet until verified.
+              {waitingVerificationCount === 1
+                ? "1 worker account with ID docs that cannot be searched/hired yet until verified."
+                : `${waitingVerificationCount} worker accounts with ID docs that cannot be searched/hired yet until verified.`}
             </p>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={() => router.push("/ops/users?tab=pending-verification")}
+          onClick={() => router.push("/ops/verification")}
           className="text-xs font-bold text-[#001B40] hover:text-[#074292] hover:underline self-start sm:self-center cursor-pointer whitespace-nowrap"
         >
           Open verification queue →

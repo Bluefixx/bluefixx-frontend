@@ -352,7 +352,7 @@ export function OpsJobsView() {
             {
               id: "disputed",
               label: "Disputed",
-              count: typeof disputedCount === "number" && disputedCount > 0 ? disputedCount : undefined,
+              count: disputedCount ?? 0,
             },
           ].map((tab) => (
             <button

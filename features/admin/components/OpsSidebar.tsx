@@ -38,8 +38,8 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
   const searchParams = useSearchParams();
 
   // Dynamic badge counts from live APIs
-  const [pendingVerificationCount, setPendingVerificationCount] = useState<number | undefined>(undefined);
-  const [disputedJobsCount, setDisputedJobsCount] = useState<number | undefined>(undefined);
+  const [pendingVerificationCount, setPendingVerificationCount] = useState<number>(0);
+  const [disputedJobsCount, setDisputedJobsCount] = useState<number>(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -464,7 +464,7 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                           <span>{item.name}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
-                          {typeof item.badge === "number" && item.badge > 0 && (
+                          {typeof item.badge === "number" && (
                             <span
                               className={`whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded-md ${item.badgeColor === "red"
                                   ? "bg-red-100 text-red-700"
@@ -501,7 +501,7 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                           {item.icon(isExactActive)}
                           <span>{item.name}</span>
                         </div>
-                        {typeof item.badge === "number" && item.badge > 0 && (
+                        {typeof item.badge === "number" && (
                           <span
                             className={`whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded-md ${isExactActive
                                 ? "bg-white/20 text-white"
@@ -535,7 +535,7 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                                 }`}
                             >
                               <span className="truncate">{sub.name}</span>
-                              {typeof sub.badge === "number" && sub.badge > 0 && (
+                              {typeof sub.badge === "number" && (
                                 <span
                                   className={`whitespace-nowrap shrink-0 px-1.5 py-0.2 text-[9px] font-bold rounded-sm ml-1.5 ${isSubActive
                                       ? "bg-white/20 text-white"

@@ -1,60 +1,134 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import toast from "react-hot-toast";
 import { formatNaira } from "@/lib/utils/currency";
-import { AdminApprenticeshipProgramme } from "../types";
+import {
+  AdminApprenticeshipProgramme,
+  AdminApprenticeshipProgrammeStatus,
+} from "../types";
+import {
+  getAdminTrainingProgramDetailApi,
+  updateAdminTrainingProgramControlsApi,
+  mapBackendProgramToAdminApprenticeshipProgramme,
+} from "@/lib/api/admin-talent";
 
 interface OpsProgrammeManageDrawerProps {
   programme: AdminApprenticeshipProgramme | null;
   isOpen: boolean;
   onClose: () => void;
-  onUpdateProgramme: (updated: AdminApprenticeshipProgramme) => void;
+  onProgrammeUpdated?: () => void;
+}
+
+const STATUS_OPTIONS: { value: AdminApprenticeshipProgrammeStatus; label: string }[] = [
+  { value: "DRAFT", label: "Draft (not yet discoverable)" },
+  { value: "PUBLISHED", label: "Published (open for applications)" },
+  { value: "PAUSED", label: "Paused (admissions on hold)" },
+  { value: "CLOSED", label: "Closed (cohort finished)" },
+];
+
+function statusBadgeClass(status: AdminApprenticeshipProgrammeStatus): string {
+  switch (status) {
+    case "PUBLISHED":
+      return "bg-emerald-100 text-emerald-800";
+    case "PAUSED":
+      return "bg-amber-100 text-amber-800";
+    case "CLOSED":
+      return "bg-red-100 text-red-800";
+    default:
+      return "bg-neutral-200 text-neutral-700";
+  }
+}
+
+function statusLabel(status: AdminApprenticeshipProgrammeStatus): string {
+  return STATUS_OPTIONS.find((o) => o.value === status)?.label.split(" ")[0] || status;
 }
 
 export function OpsProgrammeManageDrawer({
   programme,
   isOpen,
   onClose,
-  onUpdateProgramme,
+  onProgrammeUpdated,
 }: OpsProgrammeManageDrawerProps) {
-  const [capacity, setCapacity] = useState(programme?.capacity || 10);
-  const [status, setStatus] = useState<"Active" | "Full" | "Upcoming" | "Completed">(
-    programme?.status || "Active"
-  );
-  const [isAdmissionsPaused, setIsAdmissionsPaused] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-  const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [detail, setDetail] = useState<AdminApprenticeshipProgramme | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Sync state when programme changes
-  React.useEffect(() => {
-    if (programme) {
-      setCapacity(programme.capacity);
-      setStatus(programme.status);
+  const [capacity, setCapacity] = useState(programme?.capacity || 0);
+  const [status, setStatus] = useState<AdminApprenticeshipProgrammeStatus>(
+    programme?.status || "PUBLISHED"
+  );
+  const [isAdmissionsPaused, setIsAdmissionsPaused] = useState(Boolean(programme?.admissionsPaused));
+  const [isSaving, setIsSaving] = useState(false);
+
+  const programmeId = programme?.id;
+
+  const loadDetail = useCallback(async (id: string) => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const raw = await getAdminTrainingProgramDetailApi(id);
+      const mapped = mapBackendProgramToAdminApprenticeshipProgramme(raw);
+      setDetail(mapped);
+      setCapacity(mapped.capacity);
+      setStatus(mapped.status);
+      setIsAdmissionsPaused(Boolean(mapped.admissionsPaused));
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load programme detail.");
+    } finally {
+      setIsLoading(false);
     }
-  }, [programme]);
+  }, []);
+
+  // Fetch full detail when the drawer opens for a new programme
+  useEffect(() => {
+    if (!isOpen || !programmeId) {
+      setDetail(null);
+      return;
+    }
+    setDetail(programme);
+    setCapacity(programme?.capacity || 0);
+    setStatus(programme?.status || "PUBLISHED");
+    setIsAdmissionsPaused(Boolean(programme?.admissionsPaused));
+    loadDetail(programmeId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, programmeId]);
 
   if (!isOpen || !programme) return null;
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSaving(true);
-    setTimeout(() => {
-      onUpdateProgramme({
-        ...programme,
-        capacity,
-        status: isAdmissionsPaused ? "Full" : status,
-      });
-      setIsSaving(false);
-      setSuccessToast("Programme settings successfully updated");
-      setTimeout(() => {
-        setSuccessToast(null);
-        onClose();
-      }, 1000);
-    }, 500);
-  };
+  const view = detail || programme;
+  const enrolledCount = view.enrolledCount;
+  const effectiveCapacity = capacity || view.capacity;
+  const percentEnrolled =
+    effectiveCapacity > 0 ? Math.round((enrolledCount / effectiveCapacity) * 100) : 0;
+  const escrowPool = view.escrowPoolKobo ?? view.feeKobo * enrolledCount;
 
-  const percentEnrolled = Math.round((programme.enrolledCount / capacity) * 100);
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!programmeId) return;
+    if (capacity < enrolledCount) {
+      toast.error(`Capacity cannot be lower than current enrollment (${enrolledCount}).`);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const updated = await updateAdminTrainingProgramControlsApi(programmeId, {
+        capacity,
+        admissionsPaused: isAdmissionsPaused,
+        status,
+      });
+      const mapped = mapBackendProgramToAdminApprenticeshipProgramme(updated);
+      setDetail(mapped);
+      toast.success("Programme settings updated.");
+      onProgrammeUpdated?.();
+      onClose();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update programme settings.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs transition-opacity animate-in fade-in duration-200">
@@ -67,12 +141,10 @@ export function OpsProgrammeManageDrawer({
                 Programme Management
               </span>
               <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-neutral-200 text-neutral-700">
-                {programme.id}
+                {view.id}
               </span>
             </div>
-            <h2 className="text-base font-bold text-[#001B40] mt-0.5">
-              {programme.title}
-            </h2>
+            <h2 className="text-base font-bold text-[#001B40] mt-0.5">{view.title}</h2>
           </div>
           <button
             type="button"
@@ -85,10 +157,20 @@ export function OpsProgrammeManageDrawer({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
-          {successToast && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-medium flex items-center gap-2">
-              <span>✓</span>
-              <span>{successToast}</span>
+          {isLoading && (
+            <div className="py-6 text-center text-neutral-400 text-xs">Loading programme…</div>
+          )}
+
+          {loadError && !isLoading && (
+            <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs flex items-center justify-between gap-3">
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={() => programmeId && loadDetail(programmeId)}
+                className="font-bold underline cursor-pointer"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -96,56 +178,58 @@ export function OpsProgrammeManageDrawer({
           <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50/40 grid grid-cols-2 gap-3.5">
             <div>
               <span className="text-[10px] font-bold text-neutral-400 uppercase">Trade</span>
-              <p className="font-bold text-neutral-900 mt-0.5">{programme.trade}</p>
+              <p className="font-bold text-neutral-900 mt-0.5">{view.trade}</p>
             </div>
             <div>
               <span className="text-[10px] font-bold text-neutral-400 uppercase">Cohort</span>
-              <p className="font-bold text-neutral-900 mt-0.5">{programme.cohort}</p>
+              <p className="font-bold text-neutral-900 mt-0.5">{view.cohort}</p>
             </div>
             <div>
               <span className="text-[10px] font-bold text-neutral-400 uppercase">Location</span>
-              <p className="font-semibold text-neutral-800 mt-0.5">{programme.location}</p>
+              <p className="font-semibold text-neutral-800 mt-0.5">{view.location || "—"}</p>
             </div>
             <div>
               <span className="text-[10px] font-bold text-neutral-400 uppercase">Duration</span>
-              <p className="font-semibold text-neutral-800 mt-0.5">{programme.duration}</p>
+              <p className="font-semibold text-neutral-800 mt-0.5">{view.duration}</p>
             </div>
           </div>
 
           {/* Master Artisan Card */}
           <div className="p-4 rounded-xl border border-neutral-200 bg-white flex items-center justify-between">
             <div>
-              <span className="text-[10px] font-bold text-neutral-400 uppercase">Supervising Master Artisan</span>
-              <p className="font-bold text-sm text-[#001B40] mt-0.5">{programme.masterArtisanName}</p>
-              <p className="text-[11px] text-neutral-500">{programme.trade} Specialist</p>
+              <span className="text-[10px] font-bold text-neutral-400 uppercase">
+                Supervising Master Artisan
+              </span>
+              <p className="font-bold text-sm text-[#001B40] mt-0.5">{view.masterArtisanName}</p>
+              <p className="text-[11px] text-neutral-500">{view.trade} Specialist</p>
             </div>
-            <Link
-              href={`/ops/users/${programme.masterArtisanId}`}
-              className="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
-            >
-              View Profile →
-            </Link>
+            {view.masterArtisanId && (
+              <Link
+                href={`/ops/users/${view.masterArtisanId}`}
+                className="px-3 py-1.5 rounded-lg border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-50"
+              >
+                View Profile →
+              </Link>
+            )}
           </div>
 
           {/* Enrollment Progress & Capacity */}
           <div className="p-4 rounded-xl border border-neutral-200 bg-white space-y-3">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-[10px] font-bold text-neutral-400 uppercase">Enrollment &amp; Capacity</span>
+                <span className="text-[10px] font-bold text-neutral-400 uppercase">
+                  Enrollment &amp; Capacity
+                </span>
                 <p className="font-bold text-sm text-neutral-900 mt-0.5">
-                  {programme.enrolledCount} of {capacity} slots filled ({percentEnrolled}%)
+                  {enrolledCount} of {effectiveCapacity} slots filled ({percentEnrolled}%)
                 </p>
               </div>
               <span
-                className={`whitespace-nowrap shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                  status === "Active"
-                    ? "bg-emerald-100 text-emerald-800"
-                    : status === "Full"
-                    ? "bg-blue-100 text-blue-800"
-                    : "bg-amber-100 text-amber-800"
-                }`}
+                className={`whitespace-nowrap shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${statusBadgeClass(
+                  status
+                )}`}
               >
-                ● {status}
+                ● {statusLabel(status)}
               </span>
             </div>
 
@@ -157,28 +241,36 @@ export function OpsProgrammeManageDrawer({
             </div>
 
             <div className="flex justify-between text-[11px] text-neutral-500 pt-1">
-              <span>Remaining Open Slots: <strong className="text-neutral-800">{Math.max(capacity - programme.enrolledCount, 0)}</strong></span>
-              <span>Cohort Fee: <strong className="text-neutral-800">{formatNaira(programme.feeKobo, true)}</strong></span>
+              <span>
+                Remaining Open Slots:{" "}
+                <strong className="text-neutral-800">
+                  {Math.max(effectiveCapacity - enrolledCount, 0)}
+                </strong>
+              </span>
+              <span>
+                Cohort Fee: <strong className="text-neutral-800">{formatNaira(view.feeKobo, true)}</strong>
+              </span>
             </div>
           </div>
 
           {/* Financial Pool Summary */}
           <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50/50 space-y-2">
-            <span className="text-[10px] font-bold text-neutral-400 uppercase">Cohort Financial Escrow Pool</span>
+            <span className="text-[10px] font-bold text-neutral-400 uppercase">
+              Cohort Financial Escrow Pool
+            </span>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div>
                 <span className="text-neutral-500 text-[11px]">Fee per Apprentice:</span>
-                <p className="font-bold text-neutral-900 text-sm">{formatNaira(programme.feeKobo, true)}</p>
+                <p className="font-bold text-neutral-900 text-sm">{formatNaira(view.feeKobo, true)}</p>
               </div>
               <div>
                 <span className="text-neutral-500 text-[11px]">Total Escrow Pool:</span>
-                <p className="font-bold text-emerald-700 text-sm">
-                  {formatNaira(programme.feeKobo * programme.enrolledCount, true)}
-                </p>
+                <p className="font-bold text-emerald-700 text-sm">{formatNaira(escrowPool, true)}</p>
               </div>
             </div>
             <p className="text-[11px] text-neutral-500 italic pt-1">
-              Escrow is released incrementally to the master artisan upon confirmed attendance and syllabus milestones.
+              Escrow is released incrementally to the master artisan upon confirmed attendance and
+              syllabus milestones.
             </p>
           </div>
 
@@ -195,14 +287,14 @@ export function OpsProgrammeManageDrawer({
               </label>
               <input
                 type="number"
-                min={programme.enrolledCount}
-                max={50}
+                min={enrolledCount}
+                max={100}
                 value={capacity}
-                onChange={(e) => setCapacity(parseInt(e.target.value) || programme.enrolledCount)}
+                onChange={(e) => setCapacity(parseInt(e.target.value, 10) || enrolledCount)}
                 className="w-full p-2.5 rounded-xl border border-neutral-300 text-xs focus:outline-none focus:border-[#001B40]"
               />
               <span className="text-[10px] text-neutral-400 mt-0.5 block">
-                Cannot be lower than current enrollment ({programme.enrolledCount} apprentices).
+                Cannot be lower than current enrollment ({enrolledCount} apprentices).
               </span>
             </div>
 
@@ -213,13 +305,16 @@ export function OpsProgrammeManageDrawer({
               </label>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value as any)}
+                onChange={(e) =>
+                  setStatus(e.target.value as AdminApprenticeshipProgrammeStatus)
+                }
                 className="w-full p-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#001B40]"
               >
-                <option value="Active">Active (Accepting applications / In training)</option>
-                <option value="Full">Full (Capacity reached)</option>
-                <option value="Upcoming">Upcoming (Scheduled start date)</option>
-                <option value="Completed">Completed (Cohort finished)</option>
+                {STATUS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -227,7 +322,10 @@ export function OpsProgrammeManageDrawer({
             <div className="p-3 rounded-xl border border-neutral-200 bg-neutral-50/50 flex items-center justify-between">
               <div>
                 <p className="font-bold text-neutral-900">Pause Admissions</p>
-                <p className="text-[11px] text-neutral-500">Temporarily prevent new talent applications from being submitted.</p>
+                <p className="text-[11px] text-neutral-500">
+                  Temporarily prevent new talent applications from being submitted. Paused admissions are
+                  excluded from public programme discovery.
+                </p>
               </div>
               <input
                 type="checkbox"
@@ -248,7 +346,7 @@ export function OpsProgrammeManageDrawer({
               </button>
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || isLoading}
                 className="px-5 py-2 rounded-xl bg-[#001B40] text-white text-xs font-bold hover:bg-[#074292] disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
               >
                 {isSaving ? "Saving..." : "Save Changes"}

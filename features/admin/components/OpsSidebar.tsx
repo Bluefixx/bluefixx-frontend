@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/admin-finance";
 import { getAdminCasesStatsApi, getAdminCasesApi } from "@/lib/api/admin-cases";
 import { getAdminReviewsStatsApi } from "@/lib/api/admin-reviews";
+import { getAdminTrainingApplicationsApi } from "@/lib/api/admin-talent";
 
 interface OpsSidebarProps {
   onCloseMobile?: () => void;
@@ -52,6 +53,7 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
   const [openSupportCount, setOpenSupportCount] = useState<number>(0);
   const [openSafetyCount, setOpenSafetyCount] = useState<number>(0);
   const [pendingReviewsCount, setPendingReviewsCount] = useState<number>(0);
+  const [trainingApplicationsCount, setTrainingApplicationsCount] = useState<number>(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -132,6 +134,16 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
         if (!isMounted) return;
         const pending = (stats.reported || 0) + (stats.underReview || 0);
         setPendingReviewsCount(pending);
+      })
+      .catch(() => {
+        // Silently handled
+      });
+
+    // Load talent/apprenticeship application count
+    getAdminTrainingApplicationsApi({ limit: 1 })
+      .then((res) => {
+        if (!isMounted) return;
+        setTrainingApplicationsCount(res.totalCount || 0);
       })
       .catch(() => {
         // Silently handled
@@ -307,7 +319,7 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
             </svg>
           ),
           subItems: [
-            { name: "Applications", href: "/ops/talents?tab=applications", paramTab: "applications", badge: 2, badgeColor: "blue" },
+            { name: "Applications", href: "/ops/talents?tab=applications", paramTab: "applications", badge: trainingApplicationsCount, badgeColor: "blue" },
             { name: "Active talents", href: "/ops/talents?tab=active", paramTab: "active" },
             { name: "Master artisans", href: "/ops/talents?tab=masters", paramTab: "masters" },
             { name: "Programmes", href: "/ops/talents?tab=programmes", paramTab: "programmes" },

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AdminDispute, DisputeEvidenceAttachment, DisputeParty } from "../types";
+import { getAdminAccountsApi, BackendAdminAccountItem } from "@/lib/api/admin-users";
 
 // ==========================================
 // 1. Resolve Dispute Modal
@@ -11,6 +12,8 @@ interface OpsDisputeResolveModalProps {
   onClose: () => void;
   dispute: AdminDispute;
   onConfirm: (outcome: string, reason: string) => void;
+  /** Platform commission rate as a fraction (e.g. 0.1 = 10%). */
+  feeRate?: number;
 }
 
 export function OpsDisputeResolveModal({
@@ -18,6 +21,7 @@ export function OpsDisputeResolveModal({
   onClose,
   dispute,
   onConfirm,
+  feeRate = 0.1,
 }: OpsDisputeResolveModalProps) {
   const [outcome, setOutcome] = useState("Release full escrow to worker");
   const [reason, setReason] = useState("");
@@ -27,7 +31,7 @@ export function OpsDisputeResolveModal({
   const calculateAmounts = () => {
     const total = dispute.escrowAmount;
     if (outcome === "Release full escrow to worker") {
-      const fee = total * 0.1;
+      const fee = total * feeRate;
       return { worker: total - fee, customer: 0, fee };
     }
     if (outcome === "Release support to customer") {
@@ -35,11 +39,11 @@ export function OpsDisputeResolveModal({
     }
     if (outcome === "Split escrow agreed") {
       const splitHalf = total / 2;
-      const fee = splitHalf * 0.1;
+      const fee = splitHalf * feeRate;
       return { worker: splitHalf - fee, customer: splitHalf, fee };
     }
     // No evidence
-    const fee = total * 0.1;
+    const fee = total * feeRate;
     return { worker: total - fee, customer: 0, fee };
   };
 
@@ -992,6 +996,155 @@ export function OpsDisciplinaryActionModal({
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
             <span>Authorize Sanction</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==========================================
+// 6. Assign Case Modal
+// ==========================================
+interface OpsDisputeAssignModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  dispute: AdminDispute;
+  currentAdminId?: string;
+  onAssign: (adminId: string | null) => void;
+}
+
+export function OpsDisputeAssignModal({
+  isOpen,
+  onClose,
+  dispute,
+  currentAdminId,
+  onAssign,
+}: OpsDisputeAssignModalProps) {
+  const [admins, setAdmins] = useState<BackendAdminAccountItem[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setIsLoading(true);
+    setError(null);
+    void (async () => {
+      try {
+        const res = await getAdminAccountsApi({ role: "ADMIN", limit: 100 });
+        if (!cancelled) setAdmins(res.items || []);
+      } catch {
+        if (!cancelled) setError("Unable to load the administrator directory.");
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = normalizedQuery
+    ? admins.filter(
+        (a) =>
+          a.fullName?.toLowerCase().includes(normalizedQuery) ||
+          a.email?.toLowerCase().includes(normalizedQuery)
+      )
+    : admins;
+
+  const isAssigned = Boolean(dispute.assignedAdminId);
+  const isAssignedToMe = Boolean(currentAdminId) && currentAdminId === dispute.assignedAdminId;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+      <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-neutral-200">
+        <div className="flex items-center justify-between pb-3 border-b border-neutral-100 mb-4">
+          <div>
+            <h3 className="text-base font-bold text-[#001B40]">Assign this case</h3>
+            <span className="text-[11px] text-neutral-500">
+              Currently assigned to <span className="font-semibold text-neutral-700">{dispute.assignedAdmin}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 text-neutral-400 hover:text-neutral-700 rounded-lg text-sm"
+          >
+            ✕
+          </button>
+        </div>
+
+        <button
+          type="button"
+          disabled={!currentAdminId || isAssignedToMe}
+          onClick={() => currentAdminId && onAssign(currentAdminId)}
+          className="w-full mb-3 py-2 px-3 rounded-xl text-xs font-bold bg-[#001B40] text-white hover:bg-[#074292] disabled:bg-neutral-100 disabled:text-neutral-400 disabled:cursor-not-allowed transition-colors"
+        >
+          {isAssignedToMe ? "Assigned to you" : "Assign to me"}
+        </button>
+
+        <div className="relative mb-3">
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search administrators by name or email..."
+            className="w-full text-xs px-3 py-2 rounded-xl border border-neutral-200 bg-white focus:outline-none focus:ring-1 focus:ring-[#001B40]"
+          />
+        </div>
+
+        <div className="max-h-64 overflow-y-auto scrollbar-thin border border-neutral-100 rounded-xl divide-y divide-neutral-100">
+          {isLoading ? (
+            <p className="text-center text-neutral-400 text-xs py-6">Loading administrators...</p>
+          ) : error ? (
+            <p className="text-center text-red-600 text-xs py-6">{error}</p>
+          ) : filtered.length === 0 ? (
+            <p className="text-center text-neutral-400 text-xs py-6">No administrators found.</p>
+          ) : (
+            filtered.map((admin) => (
+              <button
+                key={admin.id}
+                type="button"
+                onClick={() => onAssign(admin.id)}
+                className="w-full flex items-center justify-between px-3 py-2.5 text-left hover:bg-neutral-50 transition-colors"
+              >
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-neutral-900 truncate">{admin.fullName}</span>
+                  <span className="block text-[10px] text-neutral-500 truncate">{admin.email}</span>
+                </span>
+                {admin.id === dispute.assignedAdminId && (
+                  <span className="inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                    Assigned
+                  </span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
+
+        <div className="flex items-center justify-between pt-4">
+          {isAssigned ? (
+            <button
+              type="button"
+              onClick={() => onAssign(null)}
+              className="text-[11px] font-bold text-red-700 hover:text-red-800"
+            >
+              Unassign case
+            </button>
+          ) : (
+            <span />
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-neutral-600 hover:bg-neutral-100 transition-colors"
+          >
+            Cancel
           </button>
         </div>
       </div>

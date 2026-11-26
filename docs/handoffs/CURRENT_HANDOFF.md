@@ -1,10 +1,84 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-26 (Finance & Dispute Stats Wiring Fixes)*
+*Last updated: 2026-11-26 (Content, Notifications & Admin Roles Modules Live API Integration)*
 
 ---
 
-## 0. Latest Session — Finance & Dispute Stats Wiring Fixes
+## 0. Latest Session — Content, Notifications & Admin Roles Modules Live API Integration
+
+### A. Data layers
+- `lib/api/admin-content.ts` — console content records (`GET/POST/DELETE /admin/content`) with `BackendContentStatus`, `BackendContentItem`, `mapBackendContentToAdminContentItem`, `getAdminContentApi`, `getAdminContentDetailApi`, `saveAdminContentApi`, `deleteAdminContentApi`.
+- `lib/api/admin-notifications.ts` — broadcasts + templates (`GET/POST /admin/broadcasts`, `GET /admin/broadcasts/{id}`, `POST /admin/broadcasts/{id}/retry`, `GET/POST/DELETE /admin/notification-templates`) with enum labels + `mapBackend*` adapters.
+- `lib/api/admin-roles.ts` — roles/administrators/invitations (`GET /admin/roles`, `GET /admin/administrators`, `POST /admin/administrator-invitations`, `GET/DELETE /admin/administrator-invitations`, `PATCH/DELETE /admin/administrators/{id}`) with `ADMIN_PERMISSION_META` (9 scopes) and `mapBackend*` adapters.
+- Extracted the shared `features/admin/hooks/usePagedList.ts` (`usePagedList<T>`) so Content, Notifications and Talents all reuse the race-safe cursor pagination hook.
+
+### B. UI wiring (no dummy data)
+- `OpsContentView.tsx` / `OpsContentModal.tsx`: FAQ / Testimonial / Announcement tabs are live (`kind` query + debounced `q` + status filter + cursor pagination + per-kind tab counts via parallel `getAdminContentApi({ kind, limit: 1 })`). The modal posts through `onSubmit` → `saveAdminContentApi`; delete uses `deleteAdminContentApi`. The fake `CNT-…` id / "Just now" timestamp were removed, and `scheduledAt`/`expiresAt` are sent as backend ISO.
+- `OpsNotificationsView.tsx`: Broadcast composer, history and templates are live. The composer resolves audience/segment/channels/priority and gates every send/test/retry behind `OpsSecurityPinModal` (the entered PIN is forwarded and required by the API). History uses `usePagedList<AdminBroadcastNotification>` with a status filter and a "Retry failed" action. Fabricated recipient counts were replaced by an audience/segment summary (no count endpoint exists).
+- `OpsAdminsView.tsx` / `OpsInviteAdminModal.tsx` / `OpsEditAdminRoleDrawer.tsx`: Directory (live `getAdminAdministratorsApi` + pending-invitation block from `getAdminInvitationsApi`), Invite (role presets from `getAdminRolesApi`), Reactivate/Suspend, Enforce-MFA, Revoke invite, and the Permissions Matrix is now data-driven from `GET /admin/roles` (empty `permissions` renders "Full access"). Removed `MOCK_ADMIN_ROLES`, `ADMIN_PERMISSION_COLUMNS`, `ADMIN_ROLE_PERMISSIONS`.
+- `OpsSecurityPinModal.tsx`: `onSuccess` widened to `(pin: string) => void` so callers can forward the entered PIN; existing `() => void` call sites remain type-compatible.
+- MFA copy: per the contract, `enforceMfa`/`mfaStatus` are stored as **configured policy** only ("not proof a second factor was completed"), since authentication does not yet perform a second-factor challenge.
+
+### C. API gaps surfaced (no UI source available)
+1. **Help Center admin endpoints** — `GET/POST/DELETE /admin/help` (and `GET /admin/help/{id}`) are documented but have **no UI surface**; the console only manages FAQ records via `/admin/content`.
+2. **Audience recipient counts** — the composer previously showed hardcoded audience sizes; the contract exposes no count endpoint, so the summary now shows audience/segment labels only.
+3. **Broadcast detail** — `GET /admin/broadcasts/{id}` is implemented in the data layer but not surfaced (history rows carry enough info).
+4. **Immediate account notifications** — `POST /admin/accounts/notifications` exists but is wired only through the Users module, not this Notifications module.
+5. **Invitation acceptance** — `POST /administrator-invitations/accept` has no admin-console surface (it is an invitee-side action).
+6. **MFA enforcement** — documented as persisted policy only; no second-factor challenge occurs at authentication.
+
+### D. Verification
+- `npx tsc --noEmit` → 0 errors.
+
+---
+
+## 0. Prior Session — Talents & Apprenticeship Module Live API Integration
+
+### A. Data layer (`lib/api/admin-talent.ts`, exported via `lib/api/index.ts`)
+- Added complete typed contracts + adapters for the Admin Talent and Apprenticeship contract (`/api/v1/admin/training/*`):
+  - **Applications**: `getAdminTrainingApplicationsApi` (`q`, `tradeId`, `status`, `limit`, `cursor`), `getAdminTrainingApplicationDetailApi`, `reviewAdminTrainingApplicationApi` (`PATCH .../review`), `addAdminTrainingApplicationNoteApi` (`POST .../notes`).
+  - **Pipeline**: `getAdminActiveTalentsApi`, `getAdminMasterArtisansApi`.
+  - **Programmes**: `getAdminTrainingProgramsApi` (`status`), `getAdminTrainingProgramDetailApi`, `updateAdminTrainingProgramControlsApi` (`PATCH .../controls`).
+  - **Payments/Refunds**: `getAdminTrainingPaymentsApi` (returns `summary`), `getAdminTrainingRefundsApi`, `decideAdminTrainingRefundApi` (`POST /admin/training/refunds/{requestId}/decision`).
+- Monetary fields arrive as decimal-string kobo and are converted with `koboToNaira`; status values are normalized to the backend enums in `features/admin/types.ts`.
+- List responses use the `BackendListEnvelope<T>` cursor shape; only `BackendTrainingPaymentsListResponse` extends it (adds `summary`).
+
+### B. UI wiring (no dummy data)
+- `OpsTalentsView.tsx`: All 5 tabs are live. Introduced a reusable `usePagedList<T>` hook (race-safe request-id guard + Prev/Next cursor stack). Debounced search (300ms), dynamic trade filter (`getAdminTradesApi`), and per-tab status filters; loading/error/empty states per tab; the payments KPI row reads the live `summary` (`totalFeesPaidKobo`, `escrowKobo`, `releasedKobo`, `overdueCount`).
+- `OpsTalentApplicationDrawer.tsx`: Fetches detail on open, submits admin review (`reviewAdminTrainingApplicationApi`), appends private ops notes (`addAdminTrainingApplicationNoteApi`), and calls `onReviewComplete` to refresh the list.
+- `OpsProgrammeManageDrawer.tsx`: Fetches programme detail, updates capacity / paused admissions / status (`updateAdminTrainingProgramControlsApi`), enforces `capacity >= enrolledCount`, and calls `onProgrammeUpdated`.
+- `OpsSidebar.tsx`: The Talents → **Applications** badge is now a live unfiltered count (`getAdminTrainingApplicationsApi({ limit: 1 })`).
+- Deleted `features/admin/mockTalentsData.ts` (Grep confirmed no remaining references).
+
+### C. API gaps surfaced (no UI source available)
+1. **Certifications** — there is no admin certification-issuance/list endpoint, so the Certifications tab stays commented out.
+2. **Trade filter source** — there is no talent-specific trade endpoint; the module reuses `getAdminTradesApi` (`/admin/categories`) to populate the trade dropdown.
+3. **Refund review UI** — `GET /admin/training/refunds` and `POST /admin/training/refunds/{requestId}/decision` exist, but this module has no dedicated refunds tab; refunds are reviewed via the shared Finance → Refunds flow. Wire `getAdminTrainingRefundsApi`/`decideAdminTrainingRefundApi` here if a training-specific refunds view is wanted.
+
+### D. Verification
+- `npx tsc --noEmit` → 0 errors.
+
+---
+
+## 0. Prior Session — Dispute Fee Source & Case Assignment
+
+### A. Platform Fee Source (`OpsDisputeDetailView` + `admin-finance`)
+- Confirmed `GET /admin/cases/{caseId}` (`BackendAdminCaseDetailResponse`) carries **no** per-trade fee field, so the dispute money-impact preview was estimating at a hardcoded 10%.
+- The preview now derives the rate from `getAdminCommissionPolicyApi().standardBasisPoints` (`POST`/`GET /admin/finance/commission-policy`), falling back to 10% if the policy call fails. Label changed from "Platform fee (est.)" to "Platform fee ({rate}%)".
+- `OpsDisputeResolveModal` now takes a `feeRate` prop so its internal breakdown matches the card preview.
+
+### B. Case Assignment (`OpsDisputeDetailView` + `OpsDisputeModals` + `admin-cases`)
+- Wired the previously-unused `assignCaseApi` (`POST /admin/cases/{caseId}/assign`) to a new **"Assign case"** control in the Resolution card, directly under the resolution actions.
+- New `OpsDisputeAssignModal` lists administrators via `getAdminAccountsApi({ role: "ADMIN" })` with a client-side name/email search, an **"Assign to me"** shortcut (current admin id), and an **"Unassign case"** action for assigned cases.
+- `AdminDispute` gained an optional `assignedAdminId`; `mapBackendCaseToAdminDispute` / `mapBackendCaseToAdminDisputeSummary` now populate it so the modal can show the current assignee.
+- Resolving a dispute still uses `arbitrateDisputeApi` (`POST /admin/disputes/{caseId}/arbitrate`); the "Approve refund" button continues to use `resolveCaseApi` (`POST /admin/cases/{caseId}/resolve`).
+
+### C. Verification
+- `npx tsc --noEmit` → 0 errors.
+
+---
+
+## 0. Prior Session — Finance & Dispute Stats Wiring Fixes
 
 ### A. Dispute Stats (`admin-cases` + `OpsDisputesView`)
 - `BackendAdminCasesStats` now includes `escrowHeldKobo` and treats `averageResolutionHours` as the canonical average-resolution field.
@@ -59,9 +133,9 @@
 1. **No server-side SLA-breach filter** — the support "breached" filter/banner count is computed client-side over the loaded page only (`getAdminCasesStatsApi` does not expose a breach count).
 2. **No CSV export endpoint for cases** — dispute/support/safety exports remain client-side over loaded rows.
 3. **No disciplinary-sanction endpoint** — `FREEZE_PAYOUTS` / `SUSPEND_ACCOUNT` / `FORMAL_WARNING` are recorded as `INTERNAL` case messages (audit-visible) instead of executing a sanction.
-4. **Platform-fee figures** in the dispute money-impact preview have no API source — a 10% estimate is shown and labelled "est."
+4. **Platform-fee figures** in the dispute money-impact preview are still computed client-side, but the rate now comes from `getAdminCommissionPolicyApi().standardBasisPoints` (falls back to 10% if the policy endpoint fails). The `GET /admin/cases/{caseId}` payload carries no per-trade fee, so the split allocation remains an operational estimate.
 5. **`isAfterProof` evidence classification** is adapter-derived, not returned by the API.
-6. **`assignCaseApi` / `updateCaseStatusApi` exist** but no UI trigger was added (no design affordance).
+6. **`updateCaseStatusApi` exists** but no UI trigger was added (no design affordance). `assignCaseApi` is now wired to an "Assign case" control (see below).
 
 ### E. Verification
 - `npx tsc --noEmit` → 0 errors.

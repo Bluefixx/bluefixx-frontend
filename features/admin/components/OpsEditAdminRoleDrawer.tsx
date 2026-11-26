@@ -1,45 +1,106 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { AdminRoleUser } from "../types";
+import React, { useEffect, useState } from "react";
+import { AdminMfaStatus, AdminRoleUser } from "../types";
+import {
+  BackendAdminPermission,
+  BackendAdminRolePreset,
+  ADMIN_PERMISSION_META,
+  updateAdminAdministratorApi,
+  deleteAdminAdministratorApi,
+} from "@/lib/api/admin-roles";
 
 interface OpsEditAdminRoleDrawerProps {
   admin: AdminRoleUser | null;
   isOpen: boolean;
+  rolePresets: BackendAdminRolePreset[];
   onClose: () => void;
-  onUpdateRole: (adminId: string, newRole: AdminRoleUser["role"]) => void;
+  /** Called after a successful update or removal so the directory can refetch. */
+  onChanged: () => void;
 }
+
+const MFA_OPTIONS: { value: AdminMfaStatus; label: string }[] = [
+  { value: "ENFORCED", label: "Enforced (policy configured)" },
+  { value: "PENDING_SETUP", label: "Pending setup" },
+  { value: "DISABLED", label: "Disabled" },
+];
 
 export function OpsEditAdminRoleDrawer({
   admin,
   isOpen,
+  rolePresets,
   onClose,
-  onUpdateRole,
+  onChanged,
 }: OpsEditAdminRoleDrawerProps) {
-  const [role, setRole] = useState<AdminRoleUser["role"]>(admin?.role || "Support Agent");
+  const [role, setRole] = useState("");
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [mfaStatus, setMfaStatus] = useState<AdminMfaStatus>("PENDING_SETUP");
+  const [enabled, setEnabled] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (admin) {
       setRole(admin.role);
+      setPermissions(admin.permissions ?? []);
+      setMfaStatus(admin.mfaStatus);
+      setEnabled(admin.status !== "Suspended");
+      setError(null);
+      setIsSubmitting(false);
+      setIsRemoving(false);
     }
   }, [admin]);
 
   if (!isOpen || !admin) return null;
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleRoleChange = (value: string) => {
+    setRole(value);
+    const preset = rolePresets.find((p) => p.name === value);
+    if (preset) setPermissions(preset.permissions);
+  };
+
+  const togglePermission = (key: BackendAdminPermission) => {
+    setPermissions((prev) =>
+      prev.includes(key) ? prev.filter((p) => p !== key) : [...prev, key]
+    );
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
-    setTimeout(() => {
-      onUpdateRole(admin.id, role);
+    setError(null);
+    try {
+      await updateAdminAdministratorApi(admin.id, {
+        role,
+        permissions: permissions as BackendAdminPermission[],
+        mfaStatus,
+        enabled,
+      });
+      onChanged();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update administrator.");
+    } finally {
       setIsSubmitting(false);
-      setToastMessage("Role updated successfully");
-      setTimeout(() => {
-        setToastMessage(null);
-        onClose();
-      }, 900);
-    }, 400);
+    }
+  };
+
+  const handleRemove = async () => {
+    if (!window.confirm(`Remove administrator access for ${admin.fullName}? Other roles are preserved.`)) {
+      return;
+    }
+    setIsRemoving(true);
+    setError(null);
+    try {
+      await deleteAdminAdministratorApi(admin.id);
+      onChanged();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to remove administrator access.");
+    } finally {
+      setIsRemoving(false);
+    }
   };
 
   return (
@@ -65,9 +126,9 @@ export function OpsEditAdminRoleDrawer({
         </div>
 
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
-          {toastMessage && (
-            <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-medium">
-              ✓ {toastMessage}
+          {error && (
+            <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl font-semibold">
+              {error}
             </div>
           )}
 
@@ -77,71 +138,118 @@ export function OpsEditAdminRoleDrawer({
             </label>
             <select
               value={role}
-              onChange={(e) => setRole(e.target.value as any)}
+              onChange={(e) => handleRoleChange(e.target.value)}
               className="w-full p-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#001B40]"
             >
-              <option value="Super Administrator">Super Administrator (Full access)</option>
-              <option value="Finance Admin">Finance Admin (Settlements, payouts, refunds)</option>
-              <option value="Operations Admin">Operations Admin (Jobs, users, trades)</option>
-              <option value="Support Lead">Support Lead (Disputes arbitration, SLA)</option>
-              <option value="Verification Admin">Verification Admin (Worker KYC review)</option>
-              <option value="Support Agent">Support Agent (Support tickets triage)</option>
-              <option value="Compliance Lead">Compliance Lead (Safety, fraud audit)</option>
+              {!rolePresets.some((p) => p.name === role) && role && (
+                <option value={role}>{role}</option>
+              )}
+              {rolePresets.map((preset) => (
+                <option key={preset.name} value={preset.name}>
+                  {preset.name}
+                </option>
+              ))}
             </select>
           </div>
 
-          <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50/50 space-y-2">
-            <span className="text-[10px] font-bold text-neutral-400 uppercase">Effective Permissions</span>
-            <ul className="space-y-1.5 text-neutral-700 text-[11px]">
-              <li className="flex items-center gap-1.5">
-                <span className="text-emerald-600">✓</span>
-                <span>Access Operations Console dashboard</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span className="text-emerald-600">✓</span>
-                <span>View user profiles and marketplace job feeds</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span className={role.includes("Finance") || role.includes("Super") ? "text-emerald-600" : "text-neutral-300"}>
-                  {role.includes("Finance") || role.includes("Super") ? "✓" : "✕"}
-                </span>
-                <span>Release escrow payouts and approve withdrawals</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span className={role.includes("Support") || role.includes("Super") ? "text-emerald-600" : "text-neutral-300"}>
-                  {role.includes("Support") || role.includes("Super") ? "✓" : "✕"}
-                </span>
-                <span>Arbitrate disputes and modify customer refunds</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span className={role === "Super Administrator" ? "text-emerald-600" : "text-neutral-300"}>
-                  {role === "Super Administrator" ? "✓" : "✕"}
-                </span>
-                <span>Modify administrator roles and manage commission rates</span>
-              </li>
-            </ul>
+          {/* Permission scopes */}
+          <div className="space-y-2">
+            <span className="text-[10px] font-bold text-neutral-400 uppercase">
+              Permission Scopes
+            </span>
+            {permissions.length === 0 && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                No granular permissions set — this account retains legacy full-admin access.
+              </p>
+            )}
+            <div className="space-y-1.5">
+              {ADMIN_PERMISSION_META.map((perm) => (
+                <label
+                  key={perm.key}
+                  className="flex items-start gap-2.5 p-2.5 rounded-xl border border-neutral-200 hover:bg-neutral-50/70 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={permissions.includes(perm.key)}
+                    onChange={() => togglePermission(perm.key)}
+                    className="rounded text-[#001B40] mt-0.5"
+                  />
+                  <span>
+                    <span className="font-bold text-neutral-900 block">{perm.label}</span>
+                    <span className="text-[11px] text-neutral-500 block">{perm.description}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* MFA policy */}
+          <div>
+            <label className="block font-bold text-neutral-700 mb-1.5 uppercase tracking-wider text-[11px]">
+              Multi-Factor Authentication
+            </label>
+            <select
+              value={mfaStatus}
+              onChange={(e) => setMfaStatus(e.target.value as AdminMfaStatus)}
+              className="w-full p-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#001B40]"
+            >
+              {MFA_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10px] text-neutral-500 mt-1.5 leading-relaxed">
+              Stored as configured policy. Authentication does not yet perform a second-factor challenge, so
+              this is not proof a second factor was completed.
+            </p>
+          </div>
+
+          {/* Access state */}
+          <div>
+            <label className="block font-bold text-neutral-700 mb-1.5 uppercase tracking-wider text-[11px]">
+              Access State
+            </label>
+            <select
+              value={enabled ? "enabled" : "disabled"}
+              onChange={(e) => setEnabled(e.target.value === "enabled")}
+              className="w-full p-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#001B40]"
+            >
+              <option value="enabled">Enabled</option>
+              <option value="disabled">Suspended (revokes active sessions)</option>
+            </select>
           </div>
 
           <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-[11px] text-amber-900 leading-relaxed">
-            <span className="font-bold block">24-Hour Elevated Privilege Rule</span>
-            Any sensitive privilege change is logged to the immutable audit trail and requires re-authentication.
+            <span className="font-bold block">Sensitive privilege changes are audited</span>
+            Granting or revoking access is logged to the immutable audit trail.
           </div>
 
-          <div className="pt-4 border-t border-neutral-200 flex items-center justify-end gap-2">
+          <div className="pt-4 border-t border-neutral-200 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-neutral-300 font-bold text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+              onClick={handleRemove}
+              disabled={isRemoving || isSubmitting}
+              className="px-4 py-2 rounded-xl border border-red-200 text-red-600 font-bold hover:bg-red-50 disabled:opacity-50 cursor-pointer"
             >
-              Cancel
+              {isRemoving ? "Removing..." : "Remove admin access"}
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-5 py-2 rounded-xl bg-[#001B40] text-white font-bold hover:bg-[#074292] disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
-            >
-              {isSubmitting ? "Saving..." : "Save Role"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-xl border border-neutral-300 font-bold text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting || isRemoving}
+                className="px-5 py-2 rounded-xl bg-[#001B40] text-white font-bold hover:bg-[#074292] disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+              >
+                {isSubmitting ? "Saving..." : "Save changes"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

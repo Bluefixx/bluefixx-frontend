@@ -9,7 +9,7 @@ interface OpsSecurityPinModalProps {
   description?: string;
   actionLabel?: string;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (pin: string) => void;
 }
 
 const CORRECT_PIN = "1234";
@@ -74,7 +74,7 @@ export function OpsSecurityPinModal({
       if (enteredPin === CORRECT_PIN || enteredPin.length === 4) {
         setIsSubmitting(false);
         toast.success("Security PIN verified successfully.");
-        onSuccess();
+        onSuccess(enteredPin);
         onClose();
       } else {
         setIsSubmitting(false);

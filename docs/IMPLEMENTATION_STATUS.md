@@ -2,11 +2,38 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-11-26 (Finance & Dispute Stats Wiring Fixes)*
+*Last updated: 2026-11-26 (Content, Notifications & Admin Roles Modules Live API Integration)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Operations Console — Content, Notifications & Admin Roles Modules Live API Integration (`lib/api/admin-content.ts`, `admin-notifications.ts`, `admin-roles.ts`)**:
+  - **Content** (`/admin/content`): typed contracts + `mapBackendContentToAdminContentItem`; `getAdminContentApi`, `getAdminContentDetailApi`, `saveAdminContentApi`, `deleteAdminContentApi`. `OpsContentView.tsx` / `OpsContentModal.tsx` are fully live — FAQ / Testimonial / Announcement tabs (`kind` + debounced `q` + status filter + cursor pagination + per-kind tab counts), create/update through the modal, and delete. Fake `CNT-…` ids and "Just now" timestamps removed; `scheduledAt`/`expiresAt` sent as backend ISO.
+  - **Notifications** (`/admin/broadcasts`, `/admin/notification-templates`): composer, history and templates live. Every send / test / retry is gated behind `OpsSecurityPinModal`, which now forwards the entered PIN (`onSuccess: (pin: string) => void`) required by the API. History uses `usePagedList` with a status filter + "Retry failed"; hardcoded audience counts replaced by an audience/segment summary (no count endpoint exists).
+  - **Admin Roles** (`/admin/roles`, `/admin/administrators`, `/admin/administrator-invitations`): Directory lists live administrators + a pending-invitation block; Invite uses live role presets; Reactivate/Suspend, Enforce-MFA and Revoke invite are wired. The Permissions Matrix is now data-driven from `GET /admin/roles` (empty `permissions` → "Full access"). Removed `MOCK_ADMIN_ROLES`, `ADMIN_PERMISSION_COLUMNS`, `ADMIN_ROLE_PERMISSIONS`.
+  - Extracted `features/admin/hooks/usePagedList.ts` and reused it across Content, Notifications and Talents.
+  - MFA is presented as **configured policy** only (authentication does not yet perform a second-factor challenge), per the contract's stated limitation.
+  - API/UI gaps: `/admin/help` (Help Center) admin endpoints have no console surface; no audience recipient-count endpoint; `GET /admin/broadcasts/{id}` unused; `POST /administrator-invitations/accept` is invitee-side only.
+  - `npx tsc --noEmit` verified 0 errors.
+- [x] **Operations Console — Talents & Apprenticeship Module Live API Integration (`lib/api/admin-talent.ts`)**:
+  - Implemented typed domain contracts + adapters matching the Admin Talent and Apprenticeship API contract (`/api/v1/admin/training/*`):
+    - `getAdminTrainingApplicationsApi` (`GET /admin/training/applications` with `q`, `tradeId`, `status`, `limit`, `cursor`), `getAdminTrainingApplicationDetailApi`, `reviewAdminTrainingApplicationApi` (`PATCH .../review`), `addAdminTrainingApplicationNoteApi` (`POST .../notes`).
+    - `getAdminActiveTalentsApi` (`GET /admin/training/active-talents`), `getAdminMasterArtisansApi` (`GET /admin/training/master-artisans`).
+    - `getAdminTrainingProgramsApi` (`GET /admin/training/programs` with `status`), `getAdminTrainingProgramDetailApi`, `updateAdminTrainingProgramControlsApi` (`PATCH .../controls`).
+    - `getAdminTrainingPaymentsApi` (`GET /admin/training/payments` — returns `summary` totals), `getAdminTrainingRefundsApi`, `decideAdminTrainingRefundApi` (`POST /admin/training/refunds/{requestId}/decision`).
+  - Adapters `mapBackend*ToAdmin*` convert decimal-string kobo → Naira via `koboToNaira`; status normalizers align to backend enums (`AdminTalentApplicationStatus`, `AdminApprenticeshipProgrammeStatus`, `AdminApprenticeshipPaymentStatus`).
+  - `OpsTalentsView.tsx`: All 5 tabs (Applications / Active talents / Master artisans / Programmes / Apprenticeship payments) now fetch from live endpoints. Added a reusable `usePagedList` hook (race-safe cursor pagination with Prev/Next), debounced search, and dynamic trade/status filters (`getAdminTradesApi` populates the trade dropdown); loading/error/empty states per tab; payments KPIs read the live `summary`.
+  - `OpsTalentApplicationDrawer.tsx`: Loads full application detail, submits admin review via `reviewAdminTrainingApplicationApi`, appends private notes via `addAdminTrainingApplicationNoteApi`, and refreshes the list on decision.
+  - `OpsProgrammeManageDrawer.tsx`: Loads programme detail and updates capacity / paused admissions / status via `updateAdminTrainingProgramControlsApi` (capacity cannot drop below accepted enrollment).
+  - API gap: no admin certification-issuance endpoint exists, so the Certifications tab remains commented out (no dynamic source available).
+  - `OpsSidebar.tsx`: Applications sub-item badge now driven by a live unfiltered count (`getAdminTrainingApplicationsApi({ limit: 1 })`).
+  - Deleted `features/admin/mockTalentsData.ts` (no remaining references).
+  - `npx tsc --noEmit` verified 0 errors.
+- [x] **Operations Console — Dispute Fee Source & Case Assignment (`OpsDisputeDetailView`, `OpsDisputeModals`, `admin-cases`, `admin-finance`)**:
+  - Confirmed the dispute detail endpoint (`GET /admin/cases/{caseId}`) returns no per-trade fee; the money-impact preview now derives the rate from `getAdminCommissionPolicyApi().standardBasisPoints` (10% fallback) instead of a hardcoded estimate, and `OpsDisputeResolveModal` accepts a matching `feeRate` prop.
+  - Wired the previously-unused `assignCaseApi` (`POST /admin/cases/{caseId}/assign`) to a new "Assign case" control in the Resolution card; added `OpsDisputeAssignModal` with an admin directory picker (`getAdminAccountsApi({ role: "ADMIN" })`), an "Assign to me" shortcut, and an "Unassign case" action.
+  - Added optional `assignedAdminId` to `AdminDispute` and populated it in `mapBackendCaseToAdminDispute` / `mapBackendCaseToAdminDisputeSummary`.
+  - `npx tsc --noEmit` verified 0 errors.
 - [x] **Operations Console — Finance & Dispute Stats Wiring Fixes (`OpsFinanceView`, `OpsDisputesView`, `OpsSidebar`, `admin-cases`, `admin-finance`)**:
   - Dispute "In escrow" KPI now reads `stats.escrowHeldKobo`; "Avg resolution" reads `avgResolutionHours ?? averageResolutionHours`.
   - Fixed the withdrawals `400 VALIDATION_ERROR` — the backend enum has no `PENDING`/`FLAGGED`; the sidebar counts the actionable queue with `status: "REQUESTED"`, and the withdrawal status mapper was aligned to the backend enum.

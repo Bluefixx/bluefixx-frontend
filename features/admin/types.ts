@@ -435,6 +435,7 @@ export interface AdminDispute {
   priority: DisputePriority;
   status: DisputeStatus;
   assignedAdmin: string;
+  assignedAdminId?: string;
   customer: DisputeParty;
   worker: DisputeParty;
   resolutionOutcome?: "FULL_WORKER" | "FULL_CUSTOMER" | "SPLIT_AGREED" | "NO_EVIDENCE";
@@ -531,24 +532,63 @@ export interface AdminReview {
 // Talents & Apprenticeship Module Contracts
 // ==========================================
 
+export type AdminTalentApplicationStatus =
+  | "PENDING"
+  | "REVIEWING"
+  | "SHORTLISTED"
+  | "VERIFIED"
+  | "REJECTED"
+  | "NEEDS_INFO";
+
+export interface AdminTalentApplicationAnswer {
+  question: string;
+  answer: string;
+}
+
+export interface AdminTalentApplicationMedia {
+  id?: string;
+  name: string;
+  url?: string;
+  type?: string;
+}
+
+export interface AdminTalentApplicationNote {
+  id?: string;
+  note: string;
+  authorName?: string;
+  createdAt?: string;
+}
+
 export interface AdminTalentApplication {
   id: string;
+  reference?: string;
   talentName: string;
   talentId: string;
   avatarUrl?: string;
   trade: string;
+  tradeId?: string;
   programme: string;
-  programmeId: string;
+  programmeId?: string;
   location: string;
   appliedDate: string;
-  status: "In Review" | "Shortlisted" | "Verified" | "Rejected";
-  phone: string;
-  email: string;
-  education: string;
-  motivation: string;
-  experience: string;
+  status: AdminTalentApplicationStatus;
+  artisanName?: string;
+  artisanId?: string;
+  phone?: string;
+  email?: string;
+  education?: string;
+  motivation?: string;
+  experience?: string;
   refereeName?: string;
   refereeContact?: string;
+  answers?: AdminTalentApplicationAnswer[];
+  workMedia?: AdminTalentApplicationMedia[];
+  notes?: AdminTalentApplicationNote[];
+  enrollment?: {
+    id?: string;
+    status?: string;
+    enrolledAt?: string;
+  } | null;
 }
 
 export interface AdminActiveTalent {
@@ -557,16 +597,20 @@ export interface AdminActiveTalent {
   talentId: string;
   avatarUrl?: string;
   trade: string;
+  tradeId?: string;
   programme: string;
-  programmeId: string;
+  programmeId?: string;
   masterArtisanName: string;
-  masterArtisanId: string;
+  masterArtisanId?: string;
   progressPercent: number;
   currentMonth: number;
   totalMonths: number;
   enrolledDate: string;
   status: "Active" | "Pending Completion" | "On Hold";
   location: string;
+  attendancePercent?: number;
+  milestonesCompleted?: number;
+  milestonesTotal?: number;
 }
 
 export interface AdminMasterArtisan {
@@ -575,6 +619,7 @@ export interface AdminMasterArtisan {
   userId: string;
   avatarUrl?: string;
   trade: string;
+  tradeId?: string;
   location: string;
   rating: number;
   ratingCount: number;
@@ -586,20 +631,31 @@ export interface AdminMasterArtisan {
   status: "Active" | "Pending Review" | "Suspended";
 }
 
+export type AdminApprenticeshipProgrammeStatus =
+  | "DRAFT"
+  | "PUBLISHED"
+  | "PAUSED"
+  | "CLOSED";
+
 export interface AdminApprenticeshipProgramme {
   id: string;
   title: string;
   cohort: string;
   trade: string;
+  tradeId?: string;
   masterArtisanName: string;
-  masterArtisanId: string;
+  masterArtisanId?: string;
   duration: string;
+  durationMonths?: number;
   capacity: number;
   enrolledCount: number;
+  openSlots: number;
   feeKobo: number;
   location: string;
-  status: "Active" | "Full" | "Upcoming" | "Completed";
+  status: AdminApprenticeshipProgrammeStatus;
   startDate: string;
+  admissionsPaused?: boolean;
+  escrowPoolKobo?: number;
 }
 
 export interface AdminTalentCertification {
@@ -617,19 +673,49 @@ export interface AdminTalentCertification {
   certificateCode?: string;
 }
 
+export type AdminApprenticeshipPaymentStatus =
+  | "PENDING"
+  | "PAID"
+  | "IN_ESCROW"
+  | "OVERDUE"
+  | "REFUNDED";
+
 export interface AdminApprenticeshipPayment {
   id: string;
   talentName: string;
   talentId: string;
   programme: string;
+  programmeId?: string;
   masterArtisanName: string;
   slot: string;
   totalFeeKobo: number;
   paidAmountKobo: number;
   outstandingAmountKobo: number;
+  heldInEscrowKobo: number;
+  releasedKobo: number;
+  refundedKobo: number;
   nextDue: string;
-  status: "Paid in full" | "In Escrow" | "Overdue" | "Pending release" | "Partial";
+  status: AdminApprenticeshipPaymentStatus;
   lastPaidDate?: string;
+}
+
+export interface AdminApprenticeshipPaymentSummary {
+  totalFeesPaidKobo: number;
+  escrowKobo: number;
+  releasedKobo: number;
+  overdueCount: number;
+}
+
+export interface AdminTrainingRefund {
+  id: string;
+  talentName: string;
+  talentId?: string;
+  programme: string;
+  amountKobo: number;
+  reason?: string;
+  status: string;
+  requestedAt?: string;
+  decidedAt?: string;
 }
 
 // ==========================================
@@ -678,14 +764,15 @@ export interface AdminContentItem {
   audienceScope?: ContentAudienceScope;
   status: "Published" | "Pending review" | "Draft" | "Pending" | "Expired";
   updatedAt: string;
-  scheduledDate?: string;
+  /** Raw backend ISO timestamp for the scheduled publish time. */
+  scheduledAt?: string;
+  /** Raw backend ISO timestamp for the auto-archive time. */
   expiresAt?: string;
 }
 
 export interface AdminNotificationTemplate {
   id: string;
   title: string;
-  subject: string;
   audience: string;
   segmentFilter: string;
   channels: string[];
@@ -700,22 +787,15 @@ export interface AdminBroadcastNotification {
   audience: string;
   segmentFilter: string;
   channels: string[];
+  priority?: string;
   callToAction?: string;
   delivery: string;
   sentAt: string;
   deliveredCount: number;
   failedCount: number;
-  status: "Successful" | "Pending" | "Failed";
+  status: "Successful" | "Pending" | "Partial" | "Failed" | "Cancelled";
+  createdBy?: string;
 }
-
-export type AdminRoleType =
-  | "Super Administrator"
-  | "Finance Admin"
-  | "Support Lead"
-  | "Operations Admin"
-  | "Verification Admin"
-  | "Support Agent"
-  | "Compliance Lead";
 
 export type AdminMfaStatus = "ENFORCED" | "PENDING_SETUP" | "DISABLED";
 
@@ -724,12 +804,15 @@ export interface AdminRoleUser {
   fullName: string;
   email: string;
   avatarUrl?: string;
-  role: AdminRoleType;
+  role: string;
   status: "Active" | "Invited" | "Suspended";
   mfaStatus: AdminMfaStatus;
   mfaMethod?: "AUTHENTICATOR_APP" | "SMS_2FA";
   lastActive: string;
   permissions?: string[];
+  /** Set when this row represents a pending invitation rather than an account. */
+  invitationId?: string;
+  invitationExpiresAt?: string;
 }
 
 export interface AdminAuditLog {

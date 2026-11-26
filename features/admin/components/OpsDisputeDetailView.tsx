@@ -9,6 +9,7 @@ import {
   OpsDisputeRefundModal,
   OpsDisputeEscalateModal,
   OpsDisputeRequestInfoModal,
+  OpsDisputeAssignModal,
   OpsEvidenceLightboxModal,
   OpsDisciplinaryActionModal,
 } from "./OpsDisputeModals";
@@ -22,8 +23,10 @@ import {
   resolveCaseApi,
   escalateCaseApi,
   requestCaseInfoApi,
+  assignCaseApi,
   BackendDisputeRuling,
 } from "@/lib/api/admin-cases";
+import { getAdminCommissionPolicyApi } from "@/lib/api/admin-finance";
 
 interface OpsDisputeDetailViewProps {
   caseId: string;
@@ -67,6 +70,10 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
   const [isRefundModalOpen, setIsRefundModalOpen] = useState(false);
   const [isEscalateModalOpen, setIsEscalateModalOpen] = useState(false);
   const [isRequestInfoModalOpen, setIsRequestInfoModalOpen] = useState(false);
+  const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+
+  // Platform commission rate (fraction) sourced from the finance commission policy
+  const [feeRate, setFeeRate] = useState(0.1);
 
   // Lightbox state
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
@@ -124,13 +131,34 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
     fetchDispute();
   }, [fetchDispute, refreshTrigger]);
 
+  // Load the configured platform commission rate for fee previews. Falls back
+  // to 10% when the policy endpoint is unavailable.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const policy = await getAdminCommissionPolicyApi();
+        if (!cancelled && typeof policy?.standardBasisPoints === "number") {
+          setFeeRate(policy.standardBasisPoints / 10000);
+        }
+      } catch {
+        // Keep the default 10% estimate.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const refreshAll = () => setRefreshTrigger((prev) => prev + 1);
 
-  // Money preview calculations (platform fee is not provided by the API)
+  const feePercent = Math.round(feeRate * 10000) / 100;
+
+  // Money preview calculations (fee rate sourced from the commission policy)
   const calculatePreview = () => {
     const total = dispute?.escrowAmount ?? 0;
     if (selectedOutcome === "Release full escrow to worker") {
-      const fee = total * 0.1;
+      const fee = total * feeRate;
       return { customer: 0, worker: total - fee, fee };
     }
     if (selectedOutcome === "Release support to customer") {
@@ -138,11 +166,11 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
     }
     if (selectedOutcome === "Split escrow agreed") {
       const splitHalf = total / 2;
-      const fee = splitHalf * 0.1;
+      const fee = splitHalf * feeRate;
       return { customer: splitHalf, worker: splitHalf - fee, fee };
     }
     // No evidence
-    const fee = total * 0.1;
+    const fee = total * feeRate;
     return { customer: 0, worker: total - fee, fee };
   };
 
@@ -242,6 +270,20 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
       try {
         await requestCaseInfoApi(dispute.id, recipient, requestText, deadline);
         toast.success(`Information request dispatched to ${target}!`);
+        refreshAll();
+      } catch (err) {
+        toast.error(errorMessage(err));
+      }
+    })();
+  };
+
+  const handleAssignConfirm = (targetAdminId: string | null) => {
+    if (!dispute) return;
+    setIsAssignModalOpen(false);
+    void (async () => {
+      try {
+        await assignCaseApi(dispute.id, targetAdminId);
+        toast.success(targetAdminId ? "Case assigned successfully" : "Case unassigned");
         refreshAll();
       } catch (err) {
         toast.error(errorMessage(err));
@@ -780,7 +822,7 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
                   </select>
                 </div>
 
-                {/* Money Impact Preview (platform fee assumption) */}
+                {/* Money Impact Preview (fee rate from the commission policy) */}
                 <div className="p-3 bg-neutral-50 rounded-xl border border-neutral-100 space-y-2 text-xs">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block">
                     Money Impact Preview
@@ -798,7 +840,7 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
                     </span>
                   </div>
                   <div className="flex justify-between py-0.5 border-t border-neutral-200/60 pt-1">
-                    <span className="text-neutral-500">Platform fee (est.)</span>
+                    <span className="text-neutral-500">Platform fee ({feePercent}%)</span>
                     <span className="font-bold text-neutral-700">
                       ₦{previewAmounts.fee.toLocaleString()}
                     </span>
@@ -829,6 +871,27 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
                 </div>
               </>
             )}
+
+            {/* Case Assignment */}
+            <div className="pt-3 border-t border-neutral-100 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-neutral-600">Assigned to</span>
+                <span className="font-bold text-neutral-900">{dispute.assignedAdmin}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAssignModalOpen(true)}
+                className="w-full py-2 px-3 rounded-xl bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50 hover:border-neutral-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+                <span>Assign case</span>
+              </button>
+            </div>
           </div>
 
           {/* Case Timeline Stepper Card */}
@@ -890,6 +953,15 @@ export function OpsDisputeDetailView({ caseId }: OpsDisputeDetailViewProps) {
         onClose={() => setIsResolveModalOpen(false)}
         dispute={dispute}
         onConfirm={handleResolveConfirm}
+        feeRate={feeRate}
+      />
+
+      <OpsDisputeAssignModal
+        isOpen={isAssignModalOpen}
+        onClose={() => setIsAssignModalOpen(false)}
+        dispute={dispute}
+        currentAdminId={adminId}
+        onAssign={handleAssignConfirm}
       />
 
       <OpsDisputeRefundModal

@@ -23,3 +23,7 @@ export * from "./admin-jobs";
 export * from "./admin-categories";
 export * from "./admin-reviews";
 export * from "./admin-cases";
+export * from "./admin-talent";
+export * from "./admin-content";
+export * from "./admin-notifications";
+export * from "./admin-roles";

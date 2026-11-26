@@ -2,13 +2,27 @@
 
 import React, { useState, useEffect } from "react";
 import { AdminContentItem, ContentKind, ContentAudienceScope } from "../types";
+import { SaveAdminContentPayload } from "@/lib/api/admin-content";
+
+type ContentStatus = AdminContentItem["status"];
 
 interface OpsContentModalProps {
   item: AdminContentItem | null;
   defaultKind: ContentKind;
   isOpen: boolean;
   onClose: () => void;
-  onSave: (item: Partial<AdminContentItem>) => void;
+  onSubmit: (payload: SaveAdminContentPayload) => Promise<void>;
+}
+
+/** Convert a backend ISO timestamp into a `datetime-local` input value. */
+function toDatetimeLocal(iso?: string): string {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
 }
 
 export function OpsContentModal({
@@ -16,7 +30,7 @@ export function OpsContentModal({
   defaultKind,
   isOpen,
   onClose,
-  onSave,
+  onSubmit,
 }: OpsContentModalProps) {
   const isEdit = Boolean(item);
 
@@ -30,12 +44,13 @@ export function OpsContentModal({
   const [audienceScope, setAudienceScope] = useState<ContentAudienceScope>(
     item?.audienceScope || "ALL"
   );
-  const [expiresAt, setExpiresAt] = useState(item?.expiresAt || "");
-  const [status, setStatus] = useState<"Published" | "Pending review" | "Draft" | "Pending" | "Expired">(
-    item?.status || "Published"
-  );
+  const [expiresAt, setExpiresAt] = useState(toDatetimeLocal(item?.expiresAt));
+  const [status, setStatus] = useState<ContentStatus>(item?.status || "Published");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setError(null);
     if (item) {
       setKind(item.kind);
       setTitle(item.title);
@@ -45,7 +60,7 @@ export function OpsContentModal({
       setAuthorRole(item.authorRole || "Customer");
       setTargetAudience(item.targetAudience);
       setAudienceScope(item.audienceScope || "ALL");
-      setExpiresAt(item.expiresAt || "");
+      setExpiresAt(toDatetimeLocal(item.expiresAt));
       setStatus(item.status);
     } else {
       setKind(defaultKind);
@@ -63,26 +78,33 @@ export function OpsContentModal({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !content.trim()) return;
 
-    onSave({
-      id: item ? item.id : `CNT-${kind.slice(0, 3)}-${Date.now()}`,
-      kind,
-      title: title.trim(),
-      content: content.trim(),
-      category,
-      authorName: authorName.trim() || undefined,
-      authorRole: authorRole.trim() || undefined,
-      targetAudience,
-      audienceScope,
-      expiresAt: expiresAt.trim() || undefined,
-      status,
-      updatedAt: "Just now",
-    });
-
-    onClose();
+    setIsSubmitting(true);
+    setError(null);
+    try {
+      await onSubmit({
+        id: item?.id,
+        kind,
+        title: title.trim(),
+        content: content.trim(),
+        category: kind === "FAQ" ? category : undefined,
+        authorName: kind === "TESTIMONIAL" ? authorName.trim() || undefined : undefined,
+        authorRole: kind === "TESTIMONIAL" ? authorRole.trim() || undefined : undefined,
+        targetAudience: targetAudience.trim() || undefined,
+        audienceScope,
+        status,
+        expiresAt:
+          kind === "ANNOUNCEMENT" && expiresAt ? new Date(expiresAt).toISOString() : undefined,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save entry.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -102,6 +124,12 @@ export function OpsContentModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+          {error && (
+            <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-semibold">
+              {error}
+            </div>
+          )}
+
           {/* Content Kind */}
           {!isEdit && (
             <div>
@@ -137,6 +165,7 @@ export function OpsContentModal({
             <input
               type="text"
               required
+              maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
@@ -237,10 +266,9 @@ export function OpsContentModal({
                 <span className="text-[10px] text-amber-700 font-medium">Auto-hides when expired</span>
               </div>
               <input
-                type="text"
+                type="datetime-local"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                placeholder="e.g. 31 Aug 2026 or 15 Sep 2026"
                 className="w-full p-2 rounded-lg border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#001B40]"
               />
               <p className="text-[10px] text-neutral-500">
@@ -257,6 +285,7 @@ export function OpsContentModal({
             <textarea
               rows={4}
               required
+              maxLength={20000}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder="Write the public response in clear language..."
@@ -269,7 +298,7 @@ export function OpsContentModal({
             <label className="block font-bold text-neutral-700 mb-1">Publication Status</label>
             <select
               value={status}
-              onChange={(e) => setStatus(e.target.value as any)}
+              onChange={(e) => setStatus(e.target.value as ContentStatus)}
               className="w-full p-2.5 rounded-xl border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#001B40]"
             >
               <option value="Published">Published (Live to public)</option>
@@ -290,9 +319,10 @@ export function OpsContentModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-[#001B40] text-white font-bold hover:bg-[#074292] shadow-xs cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-[#001B40] text-white font-bold hover:bg-[#074292] shadow-xs cursor-pointer disabled:opacity-50"
             >
-              {isEdit ? "Save changes" : "Create entry"}
+              {isSubmitting ? "Saving..." : isEdit ? "Save changes" : "Create entry"}
             </button>
           </div>
         </form>

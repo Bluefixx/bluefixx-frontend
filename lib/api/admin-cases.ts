@@ -337,6 +337,13 @@ function resolveAssignedAdmin(item: BackendAdminCaseItem): string {
   return "Unassigned";
 }
 
+function resolveAssignedAdminId(item: BackendAdminCaseItem): string | undefined {
+  if (item.assignedAdmin && typeof item.assignedAdmin === "object") {
+    return item.assignedAdmin.id || undefined;
+  }
+  return undefined;
+}
+
 function toBackendPartyRole(role?: string): DisputeParty["role"] {
   const value = (role || "").toUpperCase();
   return value === "WORKER" || value === "ARTISAN" ? "WORKER" : "CUSTOMER";
@@ -570,6 +577,7 @@ export function mapBackendCaseToAdminDispute(
     priority: normalizeDisputePriority(detail.priority),
     status: normalizeDisputeStatus(detail.status),
     assignedAdmin: resolveAssignedAdmin(detail),
+    assignedAdminId: resolveAssignedAdminId(detail),
     customer: mapCasePartyToDisputeParty(detail.customer, "CUSTOMER"),
     worker: mapCasePartyToDisputeParty(detail.worker, "WORKER"),
     ...resolution,
@@ -595,6 +603,7 @@ export function mapBackendCaseToAdminDisputeSummary(
     priority: normalizeDisputePriority(item.priority),
     status: normalizeDisputeStatus(item.status),
     assignedAdmin: resolveAssignedAdmin(item),
+    assignedAdminId: resolveAssignedAdminId(item),
     customer: mapCasePartyToDisputeParty(item.customer, "CUSTOMER"),
     worker: mapCasePartyToDisputeParty(item.worker, "WORKER"),
     messages: [],

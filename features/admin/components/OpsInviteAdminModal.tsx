@@ -92,7 +92,7 @@ export function OpsInviteAdminModal({
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Chinelo Nwachukwu"
+              placeholder="e.g. Ebuka Emmanuel"
               className="w-full p-2.5 rounded-xl border border-neutral-300 focus:outline-none focus:border-[#001B40]"
             />
           </div>
@@ -106,7 +106,7 @@ export function OpsInviteAdminModal({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="name@bluefixx.ng"
+              placeholder="name@bluefixxllp.com"
               className="w-full p-2.5 rounded-xl border border-neutral-300 focus:outline-none focus:border-[#001B40]"
             />
           </div>

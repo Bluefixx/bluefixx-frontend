@@ -1,10 +1,38 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-26 (Content, Notifications & Admin Roles Modules Live API Integration)*
+*Last updated: 2026-11-26 (Referrals Live API Integration — reused existing modals; Reports/Analytics UI reverted to mock)*
 
 ---
 
-## 0. Latest Session — Content, Notifications & Admin Roles Modules Live API Integration
+## 0. Latest Session — Referrals Live API Integration (existing modals reused) + Reports/Analytics Data Layer
+
+### A. Data layers
+- `lib/api/admin-referrals.ts` — Admin Referrals contract: `getAdminReferralSummaryApi` (`GET /admin/referrals/summary`), `getAdminReferralsApi` (`GET /admin/referrals` with `q`, `status` (`ALL|Converted|Pending|Suspended`), `payoutStatus` (`ALL|Paid|Pending|Withheld`), `limit`, `cursor`), `decideAdminReferralApi` (`POST /admin/referrals/{id}/decision` — `approve|reject|hold`), `releaseAdminReferralHoldApi` (`POST /admin/referrals/{id}/release-hold`), `batchDecideAdminReferralsApi` (`POST /admin/referrals/batch-decision`, 1–100 ids), `getAdminReferralPolicyApi`/`updateAdminReferralPolicyApi` (`/admin/referral-policy`), `getAdminReferralControlsApi`/`updateAdminReferralControlsApi` (`/admin/referral-controls`); plus `mapBackendReferralToAdminReferral`.
+- `lib/api/admin-reports.ts` — Admin Reports & Analytics contract: `getAdminAnalyticsOverviewApi` (`GET /admin/analytics/overview`), `getAdminAnalyticsSeriesApi` (`GET /admin/analytics/series`), `getAdminAnalyticsExportApi` (`GET /admin/analytics/export`), and schedule CRUD `getAdminReportSchedulesApi`/`createAdminReportScheduleApi`/`updateAdminReportScheduleApi`/`deleteAdminReportScheduleApi` (`/admin/reports/schedules`); plus `mapBackendScheduleToAdminScheduledReport`.
+- Both modules exported through `lib/api/index.ts`. In `features/admin/types.ts`, `AdminReferralItem.tierBadge` was widened to `string` and `AdminScheduledReport` gained an optional `nextRunAt`.
+
+### B. UI wiring (no dummy data)
+- `OpsReferralsView.tsx`: summary, directory, controls and policy are all live (loaded via `Promise.all`). KPI cards (Total, Pending, Paid, Held, Total bonus paid) read `summary`; the old hardcoded "REF-004 self-referral ring" banner is now data-driven from `summary.held` ("Review held referrals" sets `payoutStatus=Withheld`). Debounced search (300ms), status/payout filters and `usePagedList<AdminReferralItem>` (PAGE_SIZE 20).
+- Row actions **reuse the pre-existing modal components**: "Pay reward" (approve, Pending rows) → `OpsPayReferralModal` → chains `OpsSecurityPinModal` → `POST /decision { action: approve, pin }`; "Investigate" (hold), "Reject" and "Release hold" (Withheld rows) → `OpsInvestigateReferralModal`, extended with an `action` prop (`hold | reject | release-hold`) that parameterizes title / callout / CTA / accent. Batch payout → `OpsSecurityPinModal` → `POST /batch-decision { action: approve, pin }`.
+- `OpsReferralPolicyModal.tsx` (new, wired to `/admin/referral-policy`): reward policy editor (₦→kobo via `nairaToKobo`), enforcing `MAX_REWARD_KOBO = 100_000_000`, expiry 1–365 days and "at least one reward non-zero when enabling".
+- `OpsFraudRulesModal.tsx` (rewritten): async `onSave(rules)` with inline error state; VPN copy states VPN risk is **not** auto-detected without an external IP-reputation provider.
+- Removed the superseded `OpsReferralDecisionModal.tsx`; restored/reused the pre-existing `OpsPayReferralModal.tsx` + `OpsInvestigateReferralModal.tsx`.
+- **Reports UI reverted to mock**: `OpsReportsView.tsx` + `OpsScheduleReportModal.tsx` restored to their original mock implementation (`MOCK_REPORTS_METRICS` / `MOCK_SCHEDULED_REPORTS`). `lib/api/admin-reports.ts` is kept in place for the backend engineer to wire later.
+- `MOCK_ADMIN_REFERRALS` / `INITIAL_FRAUD_RULES` removed (referrals stays live).
+
+### C. API gaps surfaced (no UI/endpoint source available)
+1. **Approve has no reason field in the reused Pay modal** — the contract requires `reason`, so a fixed audit reason is sent for approve/batch (the Pay modal only confirms the amount; the PIN is captured by the chained `OpsSecurityPinModal`).
+2. **Reports: rich tab charts have no endpoint** — the mock Users/Marketplace/Finance/Workers/Apprenticeship/Support/Disputes tab charts (retention, registrations by LGA, job funnel, finance/verification trends, KPI deltas) have **no endpoint**; the UI stays on mock until the backend populates them.
+3. **No region source** — `/admin/analytics/series|export` accept `region`, but no endpoint lists regions.
+4. **VPN auto-hold inactive** — `/admin/referral-controls.autoHoldOnVpn` is persisted, but VPN risk is not detected without an external IP-reputation provider; the toggle is stored policy only, and historical referrals may lack device/IP signals.
+5. **Scheduled delivery is a summary** — the worker emails a concise text summary of the selected sections, **not** the chart images shown in the old mock.
+
+### D. Verification
+- `npx tsc --noEmit` → 0 errors.
+
+---
+
+## 0. Prior Session — Content, Notifications & Admin Roles Modules Live API Integration
 
 ### A. Data layers
 - `lib/api/admin-content.ts` — console content records (`GET/POST/DELETE /admin/content`) with `BackendContentStatus`, `BackendContentItem`, `mapBackendContentToAdminContentItem`, `getAdminContentApi`, `getAdminContentDetailApi`, `saveAdminContentApi`, `deleteAdminContentApi`.
@@ -320,8 +348,7 @@
    - 5 KPI summary cards matching Figma: Total referrals (6), Completed (4), Conversion rate (67%), Total bonus paid (₦8,500), Pending payouts (₦24,500).
    - **Device & IP Anti-Fraud Alert Banner**: Suspected self-referral ring warning with 1-click review trigger.
    - Referrals table with search, role pills (`Worker`, `Customer`, `Talent`), status badges, reward amounts with **Priority Trade Tier badges** (e.g. ₦3,000 for Solar/HVAC vs standard ₦1,500), and related activity.
-   - **Pay Reward Modal (`OpsPayReferralModal.tsx`)**: Crediting referrer wallet with instant payout note and audit logging.
-   - **Investigate & Hold Reward Modal (`OpsInvestigateReferralModal.tsx`)**: Flagging suspicious accounts and freezing pending bonuses with mandatory reason logging.
+   - **Decision Modal (`OpsReferralDecisionModal.tsx`)**: Unified approve / reject / hold / release-hold flow with mandatory reason logging and a PIN gate for approvals (superseded the earlier `OpsPayReferralModal` / `OpsInvestigateReferralModal`).
    - **Configurable Anti-Fraud Velocity Rules (`OpsFraudRulesModal.tsx`)**: Setting max accounts per device, max referrals per 24 hours, auto-hold on VPN, and mandatory verified transaction criteria.
    - **1-Click Batch Payout**: Approving all verified pending bonuses protected by `OpsSecurityPinModal.tsx`.
    - "How it works" educational modal.

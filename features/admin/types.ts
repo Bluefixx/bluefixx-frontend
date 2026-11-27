@@ -73,9 +73,20 @@ export interface AttentionItem {
 export interface MarketplaceHealthKPI {
   label: string;
   value: string;
-  change: string;
-  positive: boolean;
+  /** Period-over-period delta. Omitted when the metric has no comparison source. */
+  change?: string;
+  positive?: boolean;
   highlight?: boolean;
+}
+
+export interface AdminDashboardCounts {
+  users: number;
+  artisansPending: number;
+  jobs: number;
+  activeBookings: number;
+  openCases: number;
+  pendingWithdrawals: number;
+  pendingTrainingRefunds: number;
 }
 
 export interface SensitiveAdminAction {
@@ -826,6 +837,14 @@ export interface AdminAuditLog {
   change: string;
   ipAddress?: string;
   reason?: string;
+  /** Raw actor identifier from the audit record (backend `actorId`). */
+  actorId?: string;
+  /** Raw target entity id from the audit record (backend `target`). */
+  target?: string;
+  /** Raw details payload from the audit record (backend `details`). */
+  details?: string;
+  /** Raw backend ISO timestamp so callers can re-format or export it. */
+  createdAt?: string;
 }
 
 // ==========================================
@@ -844,7 +863,7 @@ export interface AdminReferralItem {
   payoutStatus: "Paid" | "Pending" | "Withheld";
   relatedActivity: string;
   trade?: string;
-  tierBadge?: "Priority Trade (₦3k)" | "Standard (₦1.5k–₦2k)";
+  tierBadge?: string;
   deviceFingerprint?: string;
   ipAddress?: string;
   fraudFlagReason?: string;
@@ -908,6 +927,7 @@ export interface AdminScheduledReport {
   recipients: string[];
   sections: string[];
   lastSent?: string;
+  nextRunAt?: string;
   status: "ACTIVE" | "PAUSED";
 }
 

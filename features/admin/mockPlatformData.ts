@@ -1,4 +1,9 @@
-import { AdminTradeCategory, AdminAuditLog } from "./types";
+import {
+  AdminTradeCategory,
+  AdminAuditLog,
+  AdminPlatformSettings,
+  AdminScheduledReport,
+} from "./types";
 
 export const MOCK_ADMIN_TRADES: AdminTradeCategory[] = [
   {
@@ -304,122 +309,6 @@ export const MOCK_ADMIN_AUDIT_LOGS: AdminAuditLog[] = [
     reason: "Temporary financial reconciliation authorization",
   },
 ];
-
-// ==========================================
-// Referrals & Growth Engine Mock Data
-// ==========================================
-
-import {
-  AdminReferralItem,
-  ReferralFraudRules,
-  AdminPlatformSettings,
-  AdminScheduledReport,
-} from "./types";
-
-export const MOCK_ADMIN_REFERRALS: AdminReferralItem[] = [
-  {
-    id: "REF-001",
-    referrerName: "Kunle Adebayo",
-    referrerRole: "Worker",
-    referredName: "Aseeyo Alimi",
-    referredRole: "Worker",
-    date: "24 Aug 2026",
-    conversionStatus: "Converted",
-    rewardKobo: 200000, // ₦2,000
-    payoutStatus: "Pending",
-    relatedActivity: "Completed 1 job",
-    trade: "Solar Installation",
-    tierBadge: "Priority Trade (₦3k)",
-    deviceFingerprint: "fp_88291a",
-    ipAddress: "102.89.44.12",
-  },
-  {
-    id: "REF-002",
-    referrerName: "Grace Uzoma",
-    referrerRole: "Customer",
-    referredName: "Chinedu Okafor",
-    referredRole: "Worker",
-    date: "20 Aug 2026",
-    conversionStatus: "Converted",
-    rewardKobo: 150000, // ₦1,500
-    payoutStatus: "Paid",
-    relatedActivity: "2 jobs posted",
-    trade: "Plumbing",
-    tierBadge: "Standard (₦1.5k–₦2k)",
-    deviceFingerprint: "fp_71291b",
-    ipAddress: "197.210.45.88",
-  },
-  {
-    id: "REF-003",
-    referrerName: "Blessing Adeyemi",
-    referrerRole: "Talent",
-    referredName: "Aisha Mohammed",
-    referredRole: "Talent",
-    date: "15 Aug 2026",
-    conversionStatus: "Converted",
-    rewardKobo: 150000, // ₦1,500
-    payoutStatus: "Pending",
-    relatedActivity: "Application under review",
-    trade: "Electrical Apprenticeship",
-    tierBadge: "Standard (₦1.5k–₦2k)",
-    deviceFingerprint: "fp_33910c",
-    ipAddress: "102.89.33.41",
-  },
-  {
-    id: "REF-004",
-    referrerName: "Segun Ajayi",
-    referrerRole: "Worker",
-    referredName: "Anonymous (5 accounts)",
-    referredRole: "Worker",
-    date: "10 Aug 2026",
-    conversionStatus: "Suspended",
-    rewardKobo: 1250000, // ₦12,500
-    payoutStatus: "Withheld",
-    relatedActivity: "Suspected self-referral ring",
-    trade: "Auto Mechanic",
-    fraudFlagReason: "5 accounts registered with matching IMEI/device hardware ID within 14 hours.",
-    deviceFingerprint: "fp_FLAGGED_RING_9921",
-    ipAddress: "105.112.98.14",
-  },
-  {
-    id: "REF-005",
-    referrerName: "Tobi Ogunleye",
-    referrerRole: "Talent",
-    referredName: "Sarah Olumeyo",
-    referredRole: "Talent",
-    date: "02 Jun 2026",
-    conversionStatus: "Converted",
-    rewardKobo: 300000, // ₦3,000
-    payoutStatus: "Paid",
-    relatedActivity: "Programme fee paid in full",
-    trade: "Solar Technician",
-    tierBadge: "Priority Trade (₦3k)",
-    deviceFingerprint: "fp_55102d",
-    ipAddress: "197.210.28.19",
-  },
-  {
-    id: "REF-006",
-    referrerName: "Pula Motors Ltd",
-    referrerRole: "Customer",
-    referredName: "Aniebo Chukwu",
-    referredRole: "Customer",
-    date: "21 Apr 2026",
-    conversionStatus: "Converted",
-    rewardKobo: 200000, // ₦2,000
-    payoutStatus: "Paid",
-    relatedActivity: "3 jobs posted",
-    tierBadge: "Standard (₦1.5k–₦2k)",
-    deviceFingerprint: "fp_11829e",
-    ipAddress: "102.89.55.90",
-  },
-];
-
-export const INITIAL_FRAUD_RULES: ReferralFraudRules = {
-  maxAccountsPerDevice: 2,
-  maxReferralsPer24h: 3,
-  autoHoldOnVpn: true,
-  requireFirstJobCompleted: true,
-};
 
 // ==========================================
 // Platform Settings Initial Values

@@ -27,3 +27,7 @@ export * from "./admin-talent";
 export * from "./admin-content";
 export * from "./admin-notifications";
 export * from "./admin-roles";
+export * from "./admin-referrals";
+export * from "./admin-reports";
+export * from "./admin-dashboard";
+export * from "./admin-audits";

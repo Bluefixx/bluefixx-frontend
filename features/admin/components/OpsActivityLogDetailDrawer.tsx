@@ -45,13 +45,13 @@ export function OpsActivityLogDetailDrawer({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
-          {/* Cryptographic Tamper-Evident Badge */}
-          <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/60 flex items-center justify-between">
+          {/* Audit entry provenance */}
+          <div className="p-3 rounded-xl border border-neutral-200 bg-neutral-50/60 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="text-emerald-700 text-sm">🔒</span>
-              <span className="text-[11px] font-bold text-emerald-950">Immutable Audit Entry</span>
+              <span className="text-neutral-500 text-sm">🔒</span>
+              <span className="text-[11px] font-bold text-neutral-700">System-recorded audit entry</span>
             </div>
-            <span className="text-[10px] font-mono text-emerald-700">SHA-256: 8f2b...verified</span>
+            <span className="text-[10px] font-mono text-neutral-400">Read-only</span>
           </div>
 
           {/* Core Properties */}
@@ -74,27 +74,36 @@ export function OpsActivityLogDetailDrawer({
             </div>
             <div className="flex justify-between">
               <span className="text-neutral-500">Admin IP Address:</span>
-              <span className="font-mono text-neutral-600">{log.ipAddress || "102.89.44.82"}</span>
+              <span className="font-mono text-neutral-600">{log.ipAddress || "Not provided"}</span>
             </div>
           </div>
 
-          {/* State Transition Diff */}
-          <div className="p-4 rounded-xl border border-neutral-200 bg-white space-y-2">
-            <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
-              State Transition Diff
-            </span>
-            <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 flex items-center justify-between text-xs">
-              <div className="space-y-0.5">
-                <span className="text-[10px] text-neutral-400 font-semibold block">BEFORE</span>
-                <span className="font-bold text-red-600">{log.change.split("→")[0]?.trim()}</span>
-              </div>
-              <span className="text-neutral-400 text-base">→</span>
-              <div className="space-y-0.5 text-right">
-                <span className="text-[10px] text-neutral-400 font-semibold block">AFTER</span>
-                <span className="font-bold text-emerald-700">{log.change.split("→")[1]?.trim()}</span>
+          {/* State Transition Diff / Recorded Details */}
+          {log.change.includes("→") ? (
+            <div className="p-4 rounded-xl border border-neutral-200 bg-white space-y-2">
+              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                State Transition Diff
+              </span>
+              <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 flex items-center justify-between text-xs">
+                <div className="space-y-0.5">
+                  <span className="text-[10px] text-neutral-400 font-semibold block">BEFORE</span>
+                  <span className="font-bold text-red-600">{log.change.split("→")[0]?.trim()}</span>
+                </div>
+                <span className="text-neutral-400 text-base">→</span>
+                <div className="space-y-0.5 text-right">
+                  <span className="text-[10px] text-neutral-400 font-semibold block">AFTER</span>
+                  <span className="font-bold text-emerald-700">{log.change.split("→")[1]?.trim()}</span>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="p-4 rounded-xl border border-neutral-200 bg-white space-y-1.5">
+              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                Recorded Audit Details
+              </span>
+              <p className="font-mono text-neutral-800 break-words leading-relaxed">{log.change}</p>
+            </div>
+          )}
 
           {/* Justification Reason */}
           {log.reason && (

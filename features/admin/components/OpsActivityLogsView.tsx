@@ -1,13 +1,32 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { MOCK_ADMIN_AUDIT_LOGS } from "../mockPlatformData";
+import React, { useState, useMemo, useCallback } from "react";
 import { AdminAuditLog } from "../types";
 import { OpsDropdown, OpsDropdownOption } from "./OpsDropdown";
 import { OpsActivityLogDetailDrawer } from "./OpsActivityLogDetailDrawer";
+import { usePagedList } from "../hooks/usePagedList";
+import { getAdminAuditsApi } from "@/lib/api/admin-audits";
 
 export function OpsActivityLogsView() {
-  const [logs] = useState<AdminAuditLog[]>(MOCK_ADMIN_AUDIT_LOGS);
+  // GET /api/v1/admin/audits — cursor paginated, newest-first audit trail.
+  const fetchPage = useCallback(async (cursor?: string) => {
+    const res = await getAdminAuditsApi({ limit: 20, cursor: cursor || undefined });
+    return { items: res.items, totalCount: res.totalCount, nextCursor: res.nextCursor };
+  }, []);
+
+  const {
+    items: logs,
+    isLoading,
+    error,
+    totalCount,
+    hasPrev,
+    hasNext,
+    page,
+    goNext,
+    goPrev,
+    refetch,
+  } = usePagedList<AdminAuditLog>({ fetchPage });
+
   const [searchQuery, setSearchQuery] = useState("");
   const [adminFilter, setAdminFilter] = useState("ALL");
   const [objectFilter, setObjectFilter] = useState("ALL");
@@ -26,27 +45,22 @@ export function OpsActivityLogsView() {
   const [complianceReason, setComplianceReason] = useState("Quarterly Internal Security & Financial Audit");
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Dropdown options
-  const adminOptions: OpsDropdownOption[] = [
-    { label: "Admin", value: "ALL" },
-    { label: "Tunde Balogun", value: "Tunde Balogun" },
-    { label: "Simeon Daniel", value: "Simeon Daniel" },
-    { label: "Admin Overflow", value: "Admin Overflow" },
-    { label: "Bisi Ebiang", value: "Bisi Ebiang" },
-    { label: "Emeka Nwaeze", value: "Emeka Nwaeze" },
-  ];
+  // Dropdown options derived from the loaded page of audit records.
+  const adminOptions: OpsDropdownOption[] = useMemo(() => {
+    const names = Array.from(new Set(logs.map((l) => l.adminName).filter(Boolean))).sort();
+    return [
+      { label: "Admin", value: "ALL" },
+      ...names.map((name) => ({ label: name, value: name })),
+    ];
+  }, [logs]);
 
-  const objectOptions: OpsDropdownOption[] = [
-    { label: "Object", value: "ALL" },
-    { label: "Withdrawal", value: "Withdrawal" },
-    { label: "Verification", value: "Verification" },
-    { label: "User", value: "User" },
-    { label: "Support ticket", value: "Support ticket" },
-    { label: "Refund", value: "Refund" },
-    { label: "Settings", value: "Settings" },
-    { label: "Administrator", value: "Administrator" },
-    { label: "Role", value: "Role" },
-  ];
+  const objectOptions: OpsDropdownOption[] = useMemo(() => {
+    const objects = Array.from(new Set(logs.map((l) => l.object).filter(Boolean))).sort();
+    return [
+      { label: "Object", value: "ALL" },
+      ...objects.map((object) => ({ label: object, value: object })),
+    ];
+  }, [logs]);
 
   const sensitivityOptions: OpsDropdownOption[] = [
     { label: "Sensitivity", value: "ALL" },
@@ -175,7 +189,7 @@ export function OpsActivityLogsView() {
               : "bg-white text-neutral-700 border border-neutral-200 hover:bg-neutral-50"
           }`}
         >
-          All Operations ({logs.length})
+          All Operations ({totalCount})
         </button>
 
         <button
@@ -285,7 +299,40 @@ export function OpsActivityLogsView() {
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {filteredLogs.map((log) => (
+              {isLoading && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-neutral-400">
+                    Loading immutable audit records…
+                  </td>
+                </tr>
+              )}
+
+              {!isLoading && error && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center">
+                    <p className="text-red-600 font-semibold mb-2">{error}</p>
+                    <button
+                      type="button"
+                      onClick={refetch}
+                      className="px-3 py-1.5 rounded-lg border border-neutral-200 font-bold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </td>
+                </tr>
+              )}
+
+              {!isLoading && !error && filteredLogs.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-neutral-400">
+                    No audit records match the current filters.
+                  </td>
+                </tr>
+              )}
+
+              {!isLoading &&
+                !error &&
+                filteredLogs.map((log) => (
                 <tr
                   key={log.id}
                   onClick={() => {
@@ -338,13 +385,25 @@ export function OpsActivityLogsView() {
 
         {/* Footer */}
         <div className="p-4 border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500">
-          <span>1–{filteredLogs.length} of {filteredLogs.length} entries</span>
+          <span>
+            {filteredLogs.length} of {totalCount} entries
+          </span>
           <div className="flex items-center gap-1.5">
-            <button type="button" disabled className="px-2 py-1 rounded border border-neutral-200 text-neutral-300">
+            <button
+              type="button"
+              onClick={goPrev}
+              disabled={!hasPrev || isLoading}
+              className="px-2 py-1 rounded border border-neutral-200 text-neutral-700 hover:bg-neutral-50 disabled:text-neutral-300 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
+            >
               &lt; Prev
             </button>
-            <span className="font-semibold text-neutral-700">Page 1</span>
-            <button type="button" disabled className="px-2 py-1 rounded border border-neutral-200 text-neutral-300">
+            <span className="font-semibold text-neutral-700">Page {page}</span>
+            <button
+              type="button"
+              onClick={goNext}
+              disabled={!hasNext || isLoading}
+              className="px-2 py-1 rounded border border-neutral-200 text-neutral-700 hover:bg-neutral-50 disabled:text-neutral-300 disabled:hover:bg-transparent cursor-pointer disabled:cursor-not-allowed"
+            >
               Next &gt;
             </button>
           </div>

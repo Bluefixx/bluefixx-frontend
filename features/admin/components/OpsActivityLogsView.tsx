@@ -1,18 +1,72 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
+import toast from "react-hot-toast";
 import { AdminAuditLog } from "../types";
 import { OpsDropdown, OpsDropdownOption } from "./OpsDropdown";
 import { OpsActivityLogDetailDrawer } from "./OpsActivityLogDetailDrawer";
 import { usePagedList } from "../hooks/usePagedList";
-import { getAdminAuditsApi } from "@/lib/api/admin-audits";
+import {
+  getAdminAuditsApi,
+  exportAdminAuditsApi,
+  AuditCategory,
+  AuditSensitivity,
+} from "@/lib/api/admin-audits";
+
+/** Converts an export "Time Scope" label into ISO from/to bounds. */
+function computeExportRange(label: string): { from?: string; to?: string } {
+  const days =
+    label === "Last 24 hours" ? 1 : label === "Last 7 days" ? 7 : label === "Last 30 days" ? 30 : 0;
+  if (days === 0) return {};
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+  return { from: from.toISOString(), to: to.toISOString() };
+}
 
 export function OpsActivityLogsView() {
-  // GET /api/v1/admin/audits — cursor paginated, newest-first audit trail.
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [adminFilter, setAdminFilter] = useState("ALL"); // holds actorId
+  const [objectFilter, setObjectFilter] = useState("ALL");
+  const [sensitivityFilter, setSensitivityFilter] = useState<AuditSensitivity>("ALL");
+  const [quickFilter, setQuickFilter] = useState<AuditCategory>("ALL");
+
+  // Filter metadata returned alongside each audit page (exhaustive option lists).
+  const [meta, setMeta] = useState<{ admins: { id: string; fullName?: string | null }[]; objectTypes: string[]; sensitiveCount: number }>(
+    { admins: [], objectTypes: [], sensitiveCount: 0 }
+  );
+
+  const [selectedLog, setSelectedLog] = useState<AdminAuditLog | null>(null);
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+
+  // Compliance Export Modal State
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<"CSV" | "JSON">("CSV");
+  const [exportDateRange, setExportDateRange] = useState("Last 30 days");
+  const [complianceReason, setComplianceReason] = useState("Quarterly Internal Security & Financial Audit");
+  const [isExporting, setIsExporting] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Debounce the search box so each keystroke doesn't trigger a server round-trip.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQuery(searchQuery), 350);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  // GET /api/v1/admin/audits — cursor paginated, server-side filtered, newest-first.
   const fetchPage = useCallback(async (cursor?: string) => {
-    const res = await getAdminAuditsApi({ limit: 20, cursor: cursor || undefined });
+    const res = await getAdminAuditsApi({
+      q: debouncedQuery.trim() || undefined,
+      actorId: adminFilter !== "ALL" ? adminFilter : undefined,
+      objectType: objectFilter !== "ALL" ? objectFilter : undefined,
+      sensitivity: sensitivityFilter,
+      category: quickFilter,
+      limit: 20,
+      cursor: cursor || undefined,
+    });
+    setMeta({ admins: res.admins, objectTypes: res.objectTypes, sensitiveCount: res.sensitiveCount });
     return { items: res.items, totalCount: res.totalCount, nextCursor: res.nextCursor };
-  }, []);
+  }, [debouncedQuery, adminFilter, objectFilter, sensitivityFilter, quickFilter]);
 
   const {
     items: logs,
@@ -27,40 +81,20 @@ export function OpsActivityLogsView() {
     refetch,
   } = usePagedList<AdminAuditLog>({ fetchPage });
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [adminFilter, setAdminFilter] = useState("ALL");
-  const [objectFilter, setObjectFilter] = useState("ALL");
-  const [sensitivityFilter, setSensitivityFilter] = useState("ALL");
-
-  // Quick category pill filter
-  const [quickFilter, setQuickFilter] = useState<"ALL" | "SENSITIVE" | "FINANCE" | "SECURITY">("ALL");
-
-  const [selectedLog, setSelectedLog] = useState<AdminAuditLog | null>(null);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-
-  // Compliance Export Modal State
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [exportFormat, setExportFormat] = useState<"CSV" | "JSON">("CSV");
-  const [exportDateRange, setExportDateRange] = useState("Last 30 days");
-  const [complianceReason, setComplianceReason] = useState("Quarterly Internal Security & Financial Audit");
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  // Dropdown options derived from the loaded page of audit records.
+  // Dropdown options derived from the backend-provided filter metadata.
   const adminOptions: OpsDropdownOption[] = useMemo(() => {
-    const names = Array.from(new Set(logs.map((l) => l.adminName).filter(Boolean))).sort();
     return [
       { label: "Admin", value: "ALL" },
-      ...names.map((name) => ({ label: name, value: name })),
+      ...meta.admins.map((a) => ({ label: a.fullName || a.id, value: a.id })),
     ];
-  }, [logs]);
+  }, [meta.admins]);
 
   const objectOptions: OpsDropdownOption[] = useMemo(() => {
-    const objects = Array.from(new Set(logs.map((l) => l.object).filter(Boolean))).sort();
     return [
       { label: "Object", value: "ALL" },
-      ...objects.map((object) => ({ label: object, value: object })),
+      ...meta.objectTypes.map((object) => ({ label: object, value: object })),
     ];
-  }, [logs]);
+  }, [meta.objectTypes]);
 
   const sensitivityOptions: OpsDropdownOption[] = [
     { label: "Sensitivity", value: "ALL" },
@@ -68,94 +102,62 @@ export function OpsActivityLogsView() {
     { label: "Standard Only", value: "STANDARD" },
   ];
 
-  // Filtering
-  const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
-      // Quick filter
-      if (quickFilter === "SENSITIVE" && !log.isSensitive) return false;
-      if (quickFilter === "FINANCE" && !["Withdrawal", "Refund", "Settings"].includes(log.object)) return false;
-      if (quickFilter === "SECURITY" && !["User", "Administrator", "Role", "Verification"].includes(log.object)) return false;
+  const hasActiveFilters =
+    searchQuery.trim() !== "" ||
+    adminFilter !== "ALL" ||
+    objectFilter !== "ALL" ||
+    sensitivityFilter !== "ALL" ||
+    quickFilter !== "ALL";
 
-      // Dropdown filters
-      if (adminFilter !== "ALL" && log.adminName !== adminFilter) return false;
-      if (objectFilter !== "ALL" && log.object !== objectFilter) return false;
-      if (sensitivityFilter === "SENSITIVE" && !log.isSensitive) return false;
-      if (sensitivityFilter === "STANDARD" && log.isSensitive) return false;
+  const resetFilters = () => {
+    setSearchQuery("");
+    setAdminFilter("ALL");
+    setObjectFilter("ALL");
+    setSensitivityFilter("ALL");
+    setQuickFilter("ALL");
+  };
 
-      // Search Query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesAdmin = log.adminName.toLowerCase().includes(q);
-        const matchesObjectId = log.objectId.toLowerCase().includes(q);
-        const matchesAction = log.action.toLowerCase().includes(q);
-        if (!matchesAdmin && !matchesObjectId && !matchesAction) return false;
-      }
-      return true;
-    });
-  }, [logs, quickFilter, adminFilter, objectFilter, sensitivityFilter, searchQuery]);
-
-  // Execute Compliance Export
-  const handleExecuteExport = () => {
-    const timestamp = new Date().toISOString();
-    const hash = "SHA-256:" + Math.random().toString(16).substring(2, 10) + "8f2b3e";
-
-    if (exportFormat === "CSV") {
-      const metadata = [
-        `# BLUEFIXX OPERATIONAL AUDIT COMPLIANCE EXPORT`,
-        `# Exported At: ${timestamp}`,
-        `# Exported By: Simeon Daniel (Operations Admin)`,
-        `# Compliance Purpose: "${complianceReason}"`,
-        `# Cryptographic Integrity Seal: ${hash}`,
-        `# Scope: ${exportDateRange}`,
-        "",
-      ].join("\n");
-
-      const headers = ["Date Time", "Admin", "Action", "Sensitive", "Object", "Object ID", "Change", "IP Address", "Reason"];
-      const rows = filteredLogs.map((l) => [
-        l.dateTime,
-        l.adminName,
-        `"${l.action}"`,
-        l.isSensitive ? "Yes" : "No",
-        l.object,
-        l.objectId,
-        `"${l.change}"`,
-        l.ipAddress || "—",
-        `"${(l.reason || "").replace(/"/g, '""')}"`,
-      ]);
-
-      const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(metadata + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n"));
-      const link = document.createElement("a");
-      link.setAttribute("href", csvContent);
-      link.setAttribute("download", `bluefixx_compliance_audit_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } else {
-      const exportObject = {
-        meta: {
-          organization: "Bluefixx Technologies Nigeria",
-          exportedAt: timestamp,
-          exportedBy: "Simeon Daniel (Operations Admin)",
-          purpose: complianceReason,
-          scope: exportDateRange,
-          tamperEvidenceSeal: hash,
-          recordCount: filteredLogs.length,
-        },
-        records: filteredLogs,
-      };
-
-      const jsonContent = "data:application/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportObject, null, 2));
-      const link = document.createElement("a");
-      link.setAttribute("href", jsonContent);
-      link.setAttribute("download", `bluefixx_compliance_audit_${new Date().toISOString().slice(0, 10)}.json`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+  // Execute Compliance Export via the signed backend endpoint.
+  const handleExecuteExport = async () => {
+    if (!complianceReason.trim()) {
+      toast.error("Please provide an audit purpose / justification.");
+      return;
     }
+    setIsExporting(true);
+    try {
+      const { from, to } = computeExportRange(exportDateRange);
+      const res = await exportAdminAuditsApi({
+        format: exportFormat,
+        q: debouncedQuery.trim() || undefined,
+        actorId: adminFilter !== "ALL" ? adminFilter : undefined,
+        objectType: objectFilter !== "ALL" ? objectFilter : undefined,
+        category: quickFilter,
+        sensitivity: sensitivityFilter,
+        from,
+        to,
+        reason: complianceReason.trim(),
+      });
 
-    setIsExportModalOpen(false);
-    setToastMessage(`Signed compliance audit report exported (${exportFormat})`);
-    setTimeout(() => setToastMessage(null), 3500);
+      const blob = new Blob([res.content], { type: res.contentType || "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", res.filename);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      setIsExportModalOpen(false);
+      setToastMessage(
+        `Signed audit report exported by ${res.exportedBy} (${res.recordCount} records · ${res.sha256.slice(0, 12)}…)`
+      );
+      setTimeout(() => setToastMessage(null), 5000);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to export audit trail.");
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   return (
@@ -203,7 +205,7 @@ export function OpsActivityLogsView() {
         >
           <span>🔒 Sensitive Only</span>
           <span className="text-[10px] bg-amber-200/60 text-amber-900 px-1.5 py-0.2 rounded-full">
-            {logs.filter((l) => l.isSensitive).length}
+            {meta.sensitiveCount}
           </span>
         </button>
 
@@ -250,18 +252,16 @@ export function OpsActivityLogsView() {
 
           <OpsDropdown options={adminOptions} value={adminFilter} onChange={setAdminFilter} />
           <OpsDropdown options={objectOptions} value={objectFilter} onChange={setObjectFilter} />
-          <OpsDropdown options={sensitivityOptions} value={sensitivityFilter} onChange={setSensitivityFilter} />
+          <OpsDropdown
+            options={sensitivityOptions}
+            value={sensitivityFilter}
+            onChange={(v) => setSensitivityFilter(v as AuditSensitivity)}
+          />
 
-          {(searchQuery || adminFilter !== "ALL" || objectFilter !== "ALL" || sensitivityFilter !== "ALL" || quickFilter !== "ALL") && (
+          {hasActiveFilters && (
             <button
               type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setAdminFilter("ALL");
-                setObjectFilter("ALL");
-                setSensitivityFilter("ALL");
-                setQuickFilter("ALL");
-              }}
+              onClick={resetFilters}
               className="text-xs text-red-600 hover:underline px-2 font-semibold cursor-pointer"
             >
               Reset filters
@@ -322,7 +322,7 @@ export function OpsActivityLogsView() {
                 </tr>
               )}
 
-              {!isLoading && !error && filteredLogs.length === 0 && (
+              {!isLoading && !error && logs.length === 0 && (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-neutral-400">
                     No audit records match the current filters.
@@ -332,7 +332,7 @@ export function OpsActivityLogsView() {
 
               {!isLoading &&
                 !error &&
-                filteredLogs.map((log) => (
+                logs.map((log) => (
                 <tr
                   key={log.id}
                   onClick={() => {
@@ -386,7 +386,7 @@ export function OpsActivityLogsView() {
         {/* Footer */}
         <div className="p-4 border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500">
           <span>
-            {filteredLogs.length} of {totalCount} entries
+            {logs.length} of {totalCount} entries
           </span>
           <div className="flex items-center gap-1.5">
             <button
@@ -480,7 +480,7 @@ export function OpsActivityLogsView() {
                   <option value="Last 24 hours">Last 24 hours</option>
                   <option value="Last 7 days">Last 7 days</option>
                   <option value="Last 30 days">Last 30 days</option>
-                  <option value="All Time">All Time ({filteredLogs.length} current entries)</option>
+                  <option value="All Time">All Time</option>
                 </select>
               </div>
 
@@ -514,9 +514,10 @@ export function OpsActivityLogsView() {
               <button
                 type="button"
                 onClick={handleExecuteExport}
-                className="px-5 py-2 rounded-xl bg-[#001B40] text-white font-bold hover:bg-[#074292] shadow-xs cursor-pointer"
+                disabled={isExporting}
+                className="px-5 py-2 rounded-xl bg-[#001B40] text-white font-bold hover:bg-[#074292] shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Download Signed Audit
+                {isExporting ? "Exporting…" : "Download Signed Audit"}
               </button>
             </div>
           </div>

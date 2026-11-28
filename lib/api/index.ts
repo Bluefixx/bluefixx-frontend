@@ -31,3 +31,4 @@ export * from "./admin-referrals";
 export * from "./admin-reports";
 export * from "./admin-dashboard";
 export * from "./admin-audits";
+export * from "./admin-settings";

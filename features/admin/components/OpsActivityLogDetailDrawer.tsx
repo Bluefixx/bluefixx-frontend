@@ -64,10 +64,22 @@ export function OpsActivityLogDetailDrawer({
               <span className="text-neutral-500">Administrator:</span>
               <span className="font-bold text-[#074292]">{log.adminName}</span>
             </div>
+            {log.adminEmail && (
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Admin email:</span>
+                <span className="font-medium text-neutral-700 break-all text-right">{log.adminEmail}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-neutral-500">Target Object:</span>
               <span className="font-semibold text-neutral-800">{log.object}</span>
             </div>
+            {log.status && (
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Outcome:</span>
+                <span className="font-bold text-neutral-900">{log.status}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-neutral-500">Object Reference ID:</span>
               <span className="font-mono font-bold text-neutral-900">{log.objectId}</span>

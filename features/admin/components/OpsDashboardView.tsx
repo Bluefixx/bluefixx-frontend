@@ -2,41 +2,18 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import toast from "react-hot-toast";
+import { AttentionItem, MarketplaceHealthKPI, SensitiveAdminAction } from "../types";
+import { MOCK_ATTENTION_ITEMS } from "../mockData";
 import {
-  AdminAuditLog,
-  AdminDashboardCounts,
-  AttentionItem,
-  MarketplaceHealthKPI,
-  SensitiveAdminAction,
-} from "../types";
-import {
-  MOCK_ATTENTION_ITEMS,
-  MOCK_MARKETPLACE_KPIS,
-  MOCK_MOST_REQUESTED_TRADES,
-  MOCK_MOST_ACTIVE_LOCATIONS,
-  MOCK_MOST_ACTIVE_WORKERS,
-} from "../mockData";
-import { getAdminDashboardApi } from "@/lib/api/admin-dashboard";
-import { getAdminAnalyticsOverviewApi, AdminAnalyticsOverview } from "@/lib/api/admin-reports";
-import {
-  getAdminFinanceOverviewApi,
-  BackendFinanceOverviewResponse,
-} from "@/lib/api/admin-finance";
-import { getAdminCasesStatsApi, BackendAdminCasesStats } from "@/lib/api/admin-cases";
-import {
-  getAdminVerificationStatsApi,
-  AdminVerificationStatsResponse,
-} from "@/lib/api/admin-verification";
-import { getAdminReviewsStatsApi, BackendAdminReviewStats } from "@/lib/api/admin-reviews";
-import { getAdminAuditsApi } from "@/lib/api/admin-audits";
+  getAdminDashboardOverviewApi,
+  BackendDashboardOverviewResponse,
+  DashboardRange,
+} from "@/lib/api/admin-dashboard";
 import { getAccountProfileApi } from "@/lib/api/account";
 import { AccountProfile } from "@/types/customer";
 import { koboToNaira } from "@/lib/utils/currency";
 
-type DashboardRange = "today" | "7d" | "30d" | "90d" | "custom";
-
-/** Window length in days per selectable range ("custom" falls back to 30). */
+/** Window length in days per selectable range ("custom" falls back to 30 days). */
 const RANGE_DAYS: Record<DashboardRange, number> = {
   today: 1,
   "7d": 7,
@@ -45,15 +22,8 @@ const RANGE_DAYS: Record<DashboardRange, number> = {
   custom: 30,
 };
 
-interface Period {
-  from: Date;
-  to: Date;
-  prevFrom: Date;
-  prevTo: Date;
-}
-
-/** Builds the current + previous comparison windows for a selected range. */
-function computePeriod(range: DashboardRange): Period {
+/** Builds the display window for the selected range. */
+function computePeriod(range: DashboardRange): { from: Date; to: Date } {
   const to = new Date();
   const from = new Date(to);
   const days = RANGE_DAYS[range];
@@ -62,10 +32,7 @@ function computePeriod(range: DashboardRange): Period {
   } else {
     from.setDate(from.getDate() - days);
   }
-  const span = to.getTime() - from.getTime();
-  const prevTo = new Date(from);
-  const prevFrom = new Date(from.getTime() - span);
-  return { from, to, prevFrom, prevTo };
+  return { from, to };
 }
 
 function formatDateRange(from: Date, to: Date): string {
@@ -77,6 +44,20 @@ function formatCount(n: number): string {
   return n.toLocaleString("en-NG");
 }
 
+function formatDateTime(value?: string | null): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return value;
+  return date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
 /** Compact ₦ formatting (kobo input) to match the dashboard's headline style. */
 function formatCompactNaira(kobo: number): string {
   const naira = koboToNaira(kobo);
@@ -85,24 +66,37 @@ function formatCompactNaira(kobo: number): string {
   return `₦${Math.round(naira).toLocaleString("en-NG")}`;
 }
 
-/** Period-over-period percentage delta. Omitted when there is no comparison base. */
-function computeDelta(
-  current: number | undefined,
-  previous: number | undefined
-): { change?: string; positive?: boolean } {
-  if (current === undefined || previous === undefined || previous === 0) return {};
-  const pct = ((current - previous) / previous) * 100;
-  const positive = pct >= 0;
-  return { change: `${positive ? "+" : ""}${pct.toFixed(1)}%`, positive };
+/** Formats a kobo value (string|number) as compact ₦, or "—" when absent. */
+function compactFromKobo(value?: string | number | null): string {
+  if (value === undefined || value === null || value === "") return "—";
+  return formatCompactNaira(Number(value) || 0);
 }
 
-/** Heuristic action status — the audit record has no explicit status field. */
-function deriveAuditStatus(action: string): SensitiveAdminAction["status"] {
-  const a = action.toLowerCase();
-  if (/(reject|suspend|ban|revoke|disable|freeze)/.test(a)) return "Suspended";
-  if (/(refund|payout|transfer|process)/.test(a)) return "Processed";
-  if (/(approve|verify|release|resolve)/.test(a)) return "Approved";
-  return "Info";
+/** Parses a backend delta string (e.g. "+12.4%") into display text + direction. */
+function parseDelta(delta?: string | null): { change?: string; positive?: boolean } {
+  if (!delta) return {};
+  return { change: delta, positive: !delta.trim().startsWith("-") };
+}
+
+/** "WITHDRAWAL_DECISION" -> "Withdrawal decision". */
+function humanizeAction(raw?: string | null): string {
+  if (!raw) return "Activity";
+  let spaced = raw
+    .replace(/[_.]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!spaced) return "Activity";
+  if (spaced === spaced.toUpperCase()) spaced = spaced.toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+/** Tailwind classes for the action status pill, tuned to the backend outcome. */
+function statusClasses(status: string): string {
+  const s = status.toLowerCase();
+  if (/(approve|resolve|complet|success|processed)/.test(s)) return "bg-emerald-50 text-emerald-700";
+  if (/(reject|suspend|ban|fail|revoke|freeze)/.test(s)) return "bg-red-50 text-red-700";
+  return "bg-blue-50 text-blue-700";
 }
 
 /** Maps a numeric series into the chart's 800×150 viewBox as a polyline path. */
@@ -127,15 +121,9 @@ export function OpsDashboardView() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   // ── Live data state ────────────────────────────────────────────────────────
-  const [counts, setCounts] = useState<AdminDashboardCounts | null>(null);
-  const [overview, setOverview] = useState<AdminAnalyticsOverview | null>(null);
-  const [prevOverview, setPrevOverview] = useState<AdminAnalyticsOverview | null>(null);
-  const [finance, setFinance] = useState<BackendFinanceOverviewResponse | null>(null);
-  const [casesStats, setCasesStats] = useState<BackendAdminCasesStats | null>(null);
-  const [verificationStats, setVerificationStats] =
-    useState<AdminVerificationStatsResponse | null>(null);
-  const [reviewStats, setReviewStats] = useState<BackendAdminReviewStats | null>(null);
-  const [audits, setAudits] = useState<AdminAuditLog[]>([]);
+  const [data, setData] = useState<BackendDashboardOverviewResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
 
   // Resolved on the client only to avoid SSR/CSR clock mismatches.
@@ -144,35 +132,38 @@ export function OpsDashboardView() {
     setNow(new Date());
   }, []);
 
+  // Greeting name source — separate from the dashboard overview payload.
+  useEffect(() => {
+    let active = true;
+    getAccountProfileApi()
+      .then((p) => {
+        if (active) setProfile(p);
+      })
+      .catch(() => {
+        /* greeting falls back to a generic salutation */
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const loadDashboard = useCallback(async () => {
-    const { from, to, prevFrom, prevTo } = computePeriod(timeRange);
-    const days = RANGE_DAYS[timeRange];
-
-    const results = await Promise.allSettled([
-      getAdminDashboardApi(),
-      getAdminAnalyticsOverviewApi({ from: from.toISOString(), to: to.toISOString() }),
-      getAdminAnalyticsOverviewApi({ from: prevFrom.toISOString(), to: prevTo.toISOString() }),
-      getAdminFinanceOverviewApi(days),
-      getAdminCasesStatsApi(),
-      getAdminVerificationStatsApi(),
-      getAdminReviewsStatsApi(),
-      getAdminAuditsApi({ limit: 6 }),
-      getAccountProfileApi(),
-    ] as const);
-
-    const [dashR, ovR, prevR, finR, casesR, verR, revR, audR, profR] = results;
-
-    if (dashR.status === "fulfilled") setCounts(dashR.value);
-    if (ovR.status === "fulfilled") setOverview(ovR.value);
-    if (prevR.status === "fulfilled") setPrevOverview(prevR.value);
-    if (finR.status === "fulfilled") setFinance(finR.value);
-    if (casesR.status === "fulfilled") setCasesStats(casesR.value);
-    if (verR.status === "fulfilled") setVerificationStats(verR.value);
-    if (revR.status === "fulfilled") setReviewStats(revR.value);
-    if (audR.status === "fulfilled") setAudits(audR.value.items);
-    if (profR.status === "fulfilled") setProfile(profR.value);
-
-    setIsRefreshing(false);
+    setIsLoading(true);
+    setError(null);
+    try {
+      const period = computePeriod(timeRange);
+      const res = await getAdminDashboardOverviewApi(
+        timeRange === "custom"
+          ? { range: "custom", from: period.from.toISOString(), to: period.to.toISOString() }
+          : { range: timeRange }
+      );
+      setData(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load dashboard metrics.");
+    } finally {
+      setIsLoading(false);
+      setIsRefreshing(false);
+    }
   }, [timeRange]);
 
   useEffect(() => {
@@ -182,7 +173,6 @@ export function OpsDashboardView() {
   const handleRefresh = () => {
     setIsRefreshing(true);
     setRefreshKey((n) => n + 1);
-    toast.success("Operations metrics refreshed.");
   };
 
   // ── Derived greeting ───────────────────────────────────────────────────────
@@ -208,100 +198,97 @@ export function OpsDashboardView() {
       })
     : "";
 
-  const period = useMemo(() => computePeriod(timeRange), [timeRange]);
-  const dateRangeLabel = formatDateRange(period.from, period.to);
+  const dateRangeLabel = useMemo(() => {
+    const from = data?.period?.from;
+    const to = data?.period?.to;
+    if (from && to) {
+      const f = new Date(from);
+      const t = new Date(to);
+      if (!isNaN(f.getTime()) && !isNaN(t.getTime())) return formatDateRange(f, t);
+    }
+    const period = computePeriod(timeRange);
+    return formatDateRange(period.from, period.to);
+  }, [data, timeRange]);
 
-  // ── Attention cards (live counts where documented, static otherwise) ──────
+  // ── Attention cards (counts from /admin/dashboard/overview) ───────────────
+  const attention = data?.attention;
   const attentionItems: AttentionItem[] = useMemo(() => {
     const overrides: Record<string, number | undefined> = {
-      "att-1": casesStats?.openDisputes, // Open disputes
-      "att-3": casesStats?.openIncidents, // Safety incidents
-      "att-4": verificationStats?.pending, // Workers pending verification
-      "att-7": reviewStats?.reported, // Reported reviews
+      "att-1": attention?.openDisputes,
+      "att-2": attention?.failedWithdrawals,
+      "att-3": attention?.safetyIncidents,
+      "att-4": attention?.workersPendingVerification,
+      "att-5": attention?.supportTickets,
+      "att-6": attention?.activeJobsRequiringAttention,
+      "att-7": attention?.reportedReviews,
+      "att-8": attention?.refundsAwaitingApproval,
     };
     return MOCK_ATTENTION_ITEMS.map((item) => {
       const live = overrides[item.id];
-      return typeof live === "number" ? { ...item, count: live } : item;
+      const next = typeof live === "number" ? { ...item, count: live } : item;
+      if (item.id === "att-8" && attention?.refundsAwaitingApprovalKobo !== undefined) {
+        return {
+          ...next,
+          description: `${compactFromKobo(attention.refundsAwaitingApprovalKobo)} pending escrow release sign-off`,
+        };
+      }
+      return next;
     });
-  }, [casesStats, verificationStats, reviewStats]);
+  }, [attention]);
 
-  const totalAttention = useMemo(
-    () => attentionItems.reduce((sum, item) => sum + item.count, 0),
-    [attentionItems]
-  );
+  const totalAttention =
+    attention?.totalOpen ?? attentionItems.reduce((sum, item) => sum + item.count, 0);
 
   // ── Marketplace health (turnover + GMV + KPI chips) ───────────────────────
-  const turnoverDisplay = overview ? formatCompactNaira(overview.platformFeesKobo) : "₦1.84M";
-  const gmvDisplay = overview ? formatCompactNaira(overview.grossVolumeKobo) : "₦18.4M";
-  const escrowDisplay = finance
-    ? formatCompactNaira(Number(finance.pendingEscrowKobo) || 0)
-    : "₦4.2M";
+  const headline = data?.headline;
+  const analytics = data?.analyticsChart;
 
-  const turnoverDelta = computeDelta(overview?.platformFeesKobo, prevOverview?.platformFeesKobo);
-  const gmvDelta = computeDelta(overview?.grossVolumeKobo, prevOverview?.grossVolumeKobo);
+  const turnoverDisplay = compactFromKobo(headline?.platformTurnoverKobo);
+  const gmvDisplay = compactFromKobo(headline?.grossTransactionVolumeKobo);
+  const escrowDisplay = compactFromKobo(analytics?.totals?.escrowHeldKobo);
+  const refundsDisplay = compactFromKobo(analytics?.totals?.refundsKobo);
+
+  const turnoverDelta = parseDelta(headline?.platformTurnoverDelta);
+  const gmvDelta = parseDelta(headline?.grossTransactionVolumeDelta);
 
   const kpis: MarketplaceHealthKPI[] = useMemo(() => {
-    const sources: Record<string, { value: string; change?: string; positive?: boolean }> = {};
-    // Total users is an all-time snapshot from GET /admin/dashboard.
-    if (counts) {
-      sources["Total users"] = { value: formatCount(counts.users) };
-    }
-    if (overview) {
-      sources["Jobs completed"] = {
-        value: formatCount(overview.completedBookings),
-        ...computeDelta(overview.completedBookings, prevOverview?.completedBookings),
-      };
-      sources["Total transactions"] = {
-        value: formatCount(overview.successfulPayments),
-        ...computeDelta(overview.successfulPayments, prevOverview?.successfulPayments),
-      };
-    }
-    if (casesStats?.openDisputes !== undefined) {
-      sources["Open disputes"] = { value: formatCount(casesStats.openDisputes) };
-    }
-    if (verificationStats) {
-      sources["Verified workers"] = { value: formatCount(verificationStats.approvedTotal) };
-    }
-    return MOCK_MARKETPLACE_KPIS.map((kpi) => {
-      const live = sources[kpi.label];
-      return live ? { ...kpi, ...live } : kpi;
-    });
-  }, [counts, overview, prevOverview, casesStats, verificationStats]);
+    const k = data?.kpis;
+    if (!k) return [];
+    return [
+      { label: "Active jobs", value: formatCount(k.activeJobs ?? 0) },
+      { label: "Jobs completed", value: formatCount(k.jobsCompleted ?? 0) },
+      { label: "Total users", value: formatCount(k.totalUsers ?? 0) },
+      { label: "Verified workers", value: formatCount(k.verifiedWorkers ?? 0) },
+      { label: "Customers", value: formatCount(k.customers ?? 0) },
+      { label: "Talents", value: formatCount(k.talents ?? 0) },
+      { label: "Open disputes", value: formatCount(k.openDisputes ?? 0) },
+      { label: "Total transactions", value: formatCount(k.totalTransactions ?? 0) },
+      { label: "Return customer rate", value: `${(k.returnCustomerRate ?? 0).toFixed(1)}%` },
+    ];
+  }, [data]);
 
-  // ── Most requested trades (from finance revenue-by-trade where available) ──
-  const requestedTrades = useMemo(() => {
-    const revenue = finance?.revenueByTrade;
-    if (!revenue || revenue.length === 0) return MOCK_MOST_REQUESTED_TRADES;
-    const sorted = [...revenue].sort((a, b) => b.jobCount - a.jobCount).slice(0, 5);
-    const max = sorted[0]?.jobCount || 1;
-    return sorted.map((r) => ({
-      trade: r.trade,
-      count: r.jobCount,
-      percent: Math.max(4, Math.round((r.jobCount / max) * 100)),
-    }));
-  }, [finance]);
+  // ── Operational analytics series ──────────────────────────────────────────
+  const points = analytics?.points ?? [];
+  const turnoverPath = buildTrendPath(points.map((p) => Number(p.turnoverKobo) || 0));
+  const escrowPath = buildTrendPath(points.map((p) => Number(p.escrowHeldKobo) || 0));
+  const refundsPath = buildTrendPath(points.map((p) => Number(p.refundsKobo) || 0));
 
-  // ── Turnover trend line (daily fee series from finance overview) ──────────
-  const turnoverPath = useMemo(() => {
-    const series = (finance?.trend || []).map((point) => Number(point.feeKobo) || 0);
-    // Fall back to the decorative curve when the backend has no daily series.
-    return buildTrendPath(series) || "M0,130 C120,120 250,90 400,65 C550,45 680,30 800,18";
-  }, [finance]);
+  // ── Breakdown lists ───────────────────────────────────────────────────────
+  const requestedTrades = data?.mostRequestedTrades ?? [];
+  const activeLocations = data?.mostActiveLocations ?? [];
+  const activeWorkers = data?.mostActiveWorkers ?? [];
 
-  // ── Recent sensitive admin actions (from /admin/audits) ───────────────────
+  // ── Recent sensitive admin actions ────────────────────────────────────────
   const sensitiveRows: SensitiveAdminAction[] = useMemo(() => {
-    const sensitive = audits.filter((a) => a.isSensitive);
-    const source = sensitive.length > 0 ? sensitive : audits;
-    return source.slice(0, 5).map((a) => ({
+    return (data?.recentSensitiveActions ?? []).map((a) => ({
       id: a.id,
-      timestamp: a.dateTime,
-      adminName: a.adminName,
-      action:
-        a.objectId && a.objectId !== "—" ? `${a.action}: ${a.objectId}` : a.action,
-      reference: a.objectId,
-      status: deriveAuditStatus(a.action),
+      timestamp: formatDateTime(a.timestamp),
+      adminName: a.adminName || "System",
+      action: a.objectType ? `${humanizeAction(a.action)} · ${a.objectType}` : humanizeAction(a.action),
+      reference: a.reference || "—",
+      status: a.status || "Info",
     }));
-  }, [audits]);
+  }, [data]);
 
   return (
     <div className="space-y-7 animate-in fade-in duration-150 pb-12">
@@ -371,353 +358,374 @@ export function OpsDashboardView() {
         </div>
       </div>
 
-      {/* SECTION 1: Needs Your Attention (Screenshot 4 - 8 Priority Alert Cards) */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
-              Needs your attention
-            </h2>
-            <span className="text-xs text-neutral-400">
-              {formatCount(totalAttention)} open items requiring operational SLA response
-            </span>
-          </div>
-          <span className="text-xs font-bold text-blue-600 hover:underline cursor-pointer">
-            View all priority items →
-          </span>
+      {error && !isLoading && (
+        <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="px-3 py-1.5 rounded-lg border border-red-200 bg-white font-bold text-red-700 hover:bg-red-50 cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
         </div>
+      )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {attentionItems.map((item) => (
-            <div
-              key={item.id}
-              className="bg-white rounded-3xl p-5 border border-neutral-200/90 shadow-2xs hover:border-neutral-300 transition-all flex flex-col justify-between gap-3"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-heading font-black text-2xl text-[#0F1115]">
-                    {item.count}
+      {isLoading && !data && (
+        <div className="py-16 text-center text-sm text-neutral-400">Loading operations metrics…</div>
+      )}
+
+      {data && (
+        <>
+          {/* SECTION 1: Needs Your Attention (Screenshot 4 - 8 Priority Alert Cards) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <h2 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
+                  Needs your attention
+                </h2>
+                <span className="text-xs text-neutral-400">
+                  {formatCount(totalAttention)} open items requiring operational SLA response
+                </span>
+              </div>
+              <span className="text-xs font-bold text-blue-600 hover:underline cursor-pointer">
+                View all priority items →
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {attentionItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-white rounded-3xl p-5 border border-neutral-200/90 shadow-2xs hover:border-neutral-300 transition-all flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-heading font-black text-2xl text-[#0F1115]">
+                        {item.count}
+                      </span>
+                      <span
+                        className={`inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                          item.level === "critical"
+                            ? "bg-red-50 text-red-700 border border-red-200"
+                            : item.level === "high"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : "bg-blue-50 text-blue-700 border border-blue-200"
+                        }`}
+                      >
+                        {item.level === "critical" && "⚠ Critical"}
+                        {item.level === "high" && "High"}
+                        {item.level === "monitor" && "Monitor"}
+                      </span>
+                    </div>
+
+                    <h3 className="font-heading font-bold text-xs sm:text-sm text-[#0F1115] mt-2 line-clamp-1">
+                      {item.title}
+                    </h3>
+                    <p className="text-[11px] text-neutral-500 mt-1 line-clamp-2 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  <Link
+                    href={item.href}
+                    className="text-xs font-bold text-[#001B40] hover:text-[#074292] hover:underline pt-1 inline-block"
+                  >
+                    {item.actionText}
+                  </Link>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* SECTION 2: Marketplace Health (Screenshot 4) */}
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/90 shadow-2xs space-y-6">
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading font-bold text-lg text-[#0F1115]">
+                Marketplace health
+              </h2>
+              <span className="text-xs text-neutral-400">
+                Selected period vs previous period
+              </span>
+            </div>
+
+            {/* Big Turnover Metrics */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-4 border-b border-neutral-100">
+              <div className="p-4 rounded-2xl bg-neutral-50/80 border border-neutral-100 flex items-center justify-between">
+                <div>
+                  <span className="text-xs text-neutral-400 font-semibold uppercase tracking-wider block">
+                    Platform turnover
                   </span>
+                  <span className="font-heading font-extrabold text-2xl sm:text-3xl text-[#001B40] mt-1 block">
+                    {turnoverDisplay}
+                  </span>
+                  <span className="text-[11px] text-neutral-500">Commission revenue earned</span>
+                </div>
+                {turnoverDelta.change && (
                   <span
-                    className={`inline-flex items-center whitespace-nowrap shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                      item.level === "critical"
-                        ? "bg-red-50 text-red-700 border border-red-200"
-                        : item.level === "high"
-                        ? "bg-amber-50 text-amber-700 border border-amber-200"
-                        : "bg-blue-50 text-blue-700 border border-blue-200"
+                    className={`px-2.5 py-1 font-bold text-xs rounded-full border ${
+                      turnoverDelta.positive
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-red-50 text-red-600 border-red-200"
                     }`}
                   >
-                    {item.level === "critical" && "⚠ Critical"}
-                    {item.level === "high" && "High"}
-                    {item.level === "monitor" && "Monitor"}
+                    {turnoverDelta.change}
                   </span>
-                </div>
-
-                <h3 className="font-heading font-bold text-xs sm:text-sm text-[#0F1115] mt-2 line-clamp-1">
-                  {item.title}
-                </h3>
-                <p className="text-[11px] text-neutral-500 mt-1 line-clamp-2 leading-relaxed">
-                  {item.description}
-                </p>
+                )}
               </div>
 
-              <Link
-                href={item.href}
-                className="text-xs font-bold text-[#001B40] hover:text-[#074292] hover:underline pt-1 inline-block"
-              >
-                {item.actionText}
-              </Link>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* SECTION 2: Marketplace Health (Screenshot 4) */}
-      <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/90 shadow-2xs space-y-6">
-        <div className="flex items-center justify-between">
-          <h2 className="font-heading font-bold text-lg text-[#0F1115]">
-            Marketplace health
-          </h2>
-          <span className="text-xs text-neutral-400">
-            Selected period vs previous period
-          </span>
-        </div>
-
-        {/* Big Turnover Metrics */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-4 border-b border-neutral-100">
-          <div className="p-4 rounded-2xl bg-neutral-50/80 border border-neutral-100 flex items-center justify-between">
-            <div>
-              <span className="text-xs text-neutral-400 font-semibold uppercase tracking-wider block">
-                Platform turnover
-              </span>
-              <span className="font-heading font-extrabold text-2xl sm:text-3xl text-[#001B40] mt-1 block">
-                {turnoverDisplay}
-              </span>
-              <span className="text-[11px] text-neutral-500">Commission revenue earned</span>
-            </div>
-            {turnoverDelta.change && (
-              <span
-                className={`px-2.5 py-1 font-bold text-xs rounded-full border ${
-                  turnoverDelta.positive
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-red-50 text-red-600 border-red-200"
-                }`}
-              >
-                {turnoverDelta.change}
-              </span>
-            )}
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-50/80 border border-neutral-100 flex items-center justify-between">
-            <div>
-              <span className="text-xs text-neutral-400 font-semibold uppercase tracking-wider block">
-                Gross transaction volume
-              </span>
-              <span className="font-heading font-extrabold text-2xl sm:text-3xl text-[#001B40] mt-1 block">
-                {gmvDisplay}
-              </span>
-              <span className="text-[11px] text-neutral-500">Total job &amp; training payments</span>
-            </div>
-            {gmvDelta.change && (
-              <span
-                className={`px-2.5 py-1 font-bold text-xs rounded-full border ${
-                  gmvDelta.positive
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-red-50 text-red-600 border-red-200"
-                }`}
-              >
-                {gmvDelta.change}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* 9 Metrics Chips Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-          {kpis.map((kpi) => (
-            <div key={kpi.label} className="p-3.5 rounded-2xl border border-neutral-100 bg-neutral-50/40">
-              <span className="text-[11px] text-neutral-400 font-medium block truncate">
-                {kpi.label}
-              </span>
-              <div className="flex items-baseline justify-between mt-1.5">
-                <span className="font-heading font-bold text-lg text-[#0F1115]">
-                  {kpi.value}
-                </span>
-                {kpi.change && (
+              <div className="p-4 rounded-2xl bg-neutral-50/80 border border-neutral-100 flex items-center justify-between">
+                <div>
+                  <span className="text-xs text-neutral-400 font-semibold uppercase tracking-wider block">
+                    Gross transaction volume
+                  </span>
+                  <span className="font-heading font-extrabold text-2xl sm:text-3xl text-[#001B40] mt-1 block">
+                    {gmvDisplay}
+                  </span>
+                  <span className="text-[11px] text-neutral-500">Total job &amp; training payments</span>
+                </div>
+                {gmvDelta.change && (
                   <span
-                    className={`text-[10px] font-bold ${
-                      kpi.positive ? "text-emerald-700" : "text-red-600"
+                    className={`px-2.5 py-1 font-bold text-xs rounded-full border ${
+                      gmvDelta.positive
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-red-50 text-red-600 border-red-200"
                     }`}
                   >
-                    {kpi.change}
+                    {gmvDelta.change}
                   </span>
                 )}
               </div>
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* SECTION 3: Operational Analytics (Charts representation) */}
-      <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/90 shadow-2xs space-y-5">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-heading font-bold text-lg text-[#0F1115]">
-              Operational analytics
-            </h2>
-            <p className="text-xs text-neutral-400 mt-0.5">
-              Revenue and refund pressure trends over the selected time period
-            </p>
-          </div>
-          <div className="flex items-center gap-4 text-xs font-semibold">
-            <span className="flex items-center gap-1.5 text-neutral-700">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#001B40]" />
-              Platform turnover ({turnoverDisplay})
-            </span>
-            <span className="flex items-center gap-1.5 text-neutral-700">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-              Escrow held ({escrowDisplay})
-            </span>
-            <span className="flex items-center gap-1.5 text-neutral-700">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-              Refunds (₦57k)
-            </span>
-          </div>
-        </div>
-
-        {/* SVG Sparkline Curve Chart */}
-        <div className="w-full h-48 relative border-b border-neutral-100 pt-6">
-          <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 800 150">
-            {/* Grid lines */}
-            <line x1="0" y1="30" x2="800" y2="30" stroke="#f1f5f9" strokeDasharray="4 4" />
-            <line x1="0" y1="75" x2="800" y2="75" stroke="#f1f5f9" strokeDasharray="4 4" />
-            <line x1="0" y1="120" x2="800" y2="120" stroke="#f1f5f9" strokeDasharray="4 4" />
-
-            {/* Turnover Line (live daily commission series, decorative fallback) */}
-            <path
-              d={turnoverPath}
-              fill="none"
-              stroke="#001B40"
-              strokeWidth="2.5"
-            />
-            {/* Escrow Line */}
-            <path
-              d="M0,140 C120,135 250,120 400,110 C550,105 680,95 800,85"
-              fill="none"
-              stroke="#3B82F6"
-              strokeWidth="2"
-            />
-            {/* Refund line (low flat line) */}
-            <path
-              d="M0,146 C120,146 250,144 400,145 C550,145 680,144 800,143"
-              fill="none"
-              stroke="#EF4444"
-              strokeWidth="1.5"
-            />
-          </svg>
-        </div>
-      </div>
-
-      {/* SECTION 4: 3-Column Breakdown (Trades, Locations, Workers) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Most Requested Trades */}
-        <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-heading font-bold text-sm text-[#0F1115]">
-              Most requested trades
-            </h3>
-            <span className="text-[11px] text-neutral-400">Total volume</span>
-          </div>
-          <div className="space-y-3">
-            {requestedTrades.map((t) => (
-              <div key={t.trade} className="space-y-1">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-neutral-800">{t.trade}</span>
-                  <span className="text-neutral-500 font-mono">{t.count.toLocaleString()}</span>
+            {/* 9 Metrics Chips Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+              {kpis.map((kpi) => (
+                <div key={kpi.label} className="p-3.5 rounded-2xl border border-neutral-100 bg-neutral-50/40">
+                  <span className="text-[11px] text-neutral-400 font-medium block truncate">
+                    {kpi.label}
+                  </span>
+                  <div className="flex items-baseline justify-between mt-1.5">
+                    <span className="font-heading font-bold text-lg text-[#0F1115]">
+                      {kpi.value}
+                    </span>
+                    {kpi.change && (
+                      <span
+                        className={`text-[10px] font-bold ${
+                          kpi.positive ? "text-emerald-700" : "text-red-600"
+                        }`}
+                      >
+                        {kpi.change}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#001B40] rounded-full"
-                    style={{ width: `${t.percent}%` }}
-                  />
-                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* SECTION 3: Operational Analytics (Charts representation) */}
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/90 shadow-2xs space-y-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-heading font-bold text-lg text-[#0F1115]">
+                  Operational analytics
+                </h2>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Revenue and refund pressure trends over the selected time period
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Most Active Locations */}
-        <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-heading font-bold text-sm text-[#0F1115]">
-              Most active locations
-            </h3>
-            <span className="text-[11px] text-neutral-400">Geo density</span>
-          </div>
-          <div className="space-y-3">
-            {MOCK_MOST_ACTIVE_LOCATIONS.map((l) => (
-              <div key={l.location} className="space-y-1">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span className="text-neutral-800">{l.location}</span>
-                  <span className="text-neutral-500 font-mono">{l.count.toLocaleString()}</span>
-                </div>
-                <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-blue-600 rounded-full"
-                    style={{ width: `${l.percent}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Most Active Workers */}
-        <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-heading font-bold text-sm text-[#0F1115]">
-              Most active workers
-            </h3>
-            <Link href="/ops/users?tab=workers" className="text-[11px] font-bold text-blue-600 hover:underline">
-              All workers →
-            </Link>
-          </div>
-          <div className="space-y-3">
-            {MOCK_MOST_ACTIVE_WORKERS.map((w) => (
-              <div key={w.name} className="flex items-center justify-between text-xs pb-2 border-b border-neutral-100 last:border-none">
-                <div>
-                  <p className="font-bold text-[#0F1115]">{w.name}</p>
-                  <p className="text-[10px] text-neutral-400">{w.role}</p>
-                </div>
-                <span className="font-bold font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
-                  {w.count}
+              <div className="flex items-center gap-4 text-xs font-semibold">
+                <span className="flex items-center gap-1.5 text-neutral-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#001B40]" />
+                  Platform turnover ({turnoverDisplay})
+                </span>
+                <span className="flex items-center gap-1.5 text-neutral-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
+                  Escrow held ({escrowDisplay})
+                </span>
+                <span className="flex items-center gap-1.5 text-neutral-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+                  Refunds ({refundsDisplay})
                 </span>
               </div>
-            ))}
-          </div>
-        </div>
-      </div>
+            </div>
 
-      {/* SECTION 5: Recent Sensitive Admin Actions (Screenshot 4) */}
-      <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="font-heading font-bold text-sm sm:text-base text-[#0F1115]">
-              Recent sensitive admin actions
-            </h3>
-            <p className="text-xs text-neutral-400 mt-0.5">
-              Live audit trail of operations overrides and financial approvals
-            </p>
-          </div>
-          <Link href="/ops/activity-logs" className="text-xs font-bold text-blue-600 hover:underline">
-            Full audit log →
-          </Link>
-        </div>
+            {/* SVG Sparkline Curve Chart */}
+            <div className="w-full h-48 relative border-b border-neutral-100 pt-6">
+              <svg className="w-full h-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 800 150">
+                {/* Grid lines */}
+                <line x1="0" y1="30" x2="800" y2="30" stroke="#f1f5f9" strokeDasharray="4 4" />
+                <line x1="0" y1="75" x2="800" y2="75" stroke="#f1f5f9" strokeDasharray="4 4" />
+                <line x1="0" y1="120" x2="800" y2="120" stroke="#f1f5f9" strokeDasharray="4 4" />
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-neutral-50/70 border-b border-neutral-100 text-neutral-400 text-[10px] uppercase font-bold tracking-wider">
-              <tr>
-                <th className="py-2.5 px-3">Timestamp</th>
-                <th className="py-2.5 px-3">Admin</th>
-                <th className="py-2.5 px-3">Action Description</th>
-                <th className="py-2.5 px-3">Reference</th>
-                <th className="py-2.5 px-3 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-neutral-100">
-              {sensitiveRows.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-6 text-center text-neutral-400">
-                    No recent admin activity.
-                  </td>
-                </tr>
-              )}
-              {sensitiveRows.map((item) => (
-                <tr key={item.id} className="hover:bg-neutral-50/60">
-                  <td className="py-3 px-3 text-neutral-500 whitespace-nowrap">{item.timestamp}</td>
-                  <td className="py-3 px-3 font-semibold text-[#001B40]">{item.adminName}</td>
-                  <td className="py-3 px-3 font-medium text-neutral-800">{item.action}</td>
-                  <td className="py-3 px-3 font-mono text-neutral-500">{item.reference}</td>
-                  <td className="py-3 px-3 text-right whitespace-nowrap">
-                    <span
-                      className={`inline-flex items-center whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                        item.status === "Approved"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : item.status === "Suspended"
-                          ? "bg-red-50 text-red-700"
-                          : "bg-blue-50 text-blue-700"
-                      }`}
-                    >
-                      {item.status}
+                {/* Turnover line */}
+                {turnoverPath && (
+                  <path d={turnoverPath} fill="none" stroke="#001B40" strokeWidth="2.5" />
+                )}
+                {/* Escrow line */}
+                {escrowPath && (
+                  <path d={escrowPath} fill="none" stroke="#3B82F6" strokeWidth="2" />
+                )}
+                {/* Refund line */}
+                {refundsPath && (
+                  <path d={refundsPath} fill="none" stroke="#EF4444" strokeWidth="1.5" />
+                )}
+              </svg>
+            </div>
+          </div>
+
+          {/* SECTION 4: 3-Column Breakdown (Trades, Locations, Workers) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {/* Most Requested Trades */}
+            <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-sm text-[#0F1115]">
+                  Most requested trades
+                </h3>
+                <span className="text-[11px] text-neutral-400">Total volume</span>
+              </div>
+              <div className="space-y-3">
+                {requestedTrades.length === 0 && (
+                  <p className="text-[11px] text-neutral-400">No trade data for this period.</p>
+                )}
+                {requestedTrades.map((t) => (
+                  <div key={t.trade} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="text-neutral-800">{t.trade}</span>
+                      <span className="text-neutral-500 font-mono">{t.count.toLocaleString()}</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#001B40] rounded-full"
+                        style={{ width: `${t.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Most Active Locations */}
+            <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-sm text-[#0F1115]">
+                  Most active locations
+                </h3>
+                <span className="text-[11px] text-neutral-400">Geo density</span>
+              </div>
+              <div className="space-y-3">
+                {activeLocations.length === 0 && (
+                  <p className="text-[11px] text-neutral-400">No location data for this period.</p>
+                )}
+                {activeLocations.map((l) => (
+                  <div key={l.location} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="text-neutral-800">{l.location}</span>
+                      <span className="text-neutral-500 font-mono">{l.count.toLocaleString()}</span>
+                    </div>
+                    <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-blue-600 rounded-full"
+                        style={{ width: `${l.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Most Active Workers */}
+            <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="font-heading font-bold text-sm text-[#0F1115]">
+                  Most active workers
+                </h3>
+                <Link href="/ops/users?tab=workers" className="text-[11px] font-bold text-blue-600 hover:underline">
+                  All workers →
+                </Link>
+              </div>
+              <div className="space-y-3">
+                {activeWorkers.length === 0 && (
+                  <p className="text-[11px] text-neutral-400">No worker data for this period.</p>
+                )}
+                {activeWorkers.map((w) => (
+                  <div key={w.id} className="flex items-center justify-between text-xs pb-2 border-b border-neutral-100 last:border-none">
+                    <div>
+                      <p className="font-bold text-[#0F1115]">{w.name}</p>
+                      <p className="text-[10px] text-neutral-400">
+                        {[w.trade, w.area, typeof w.rating === "number" ? `${w.rating}★` : undefined]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <span className="font-bold font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                      {w.completedJobs ?? 0} jobs
                     </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* SECTION 5: Recent Sensitive Admin Actions (Screenshot 4) */}
+          <div className="bg-white rounded-3xl p-6 border border-neutral-200/90 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-heading font-bold text-sm sm:text-base text-[#0F1115]">
+                  Recent sensitive admin actions
+                </h3>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Live audit trail of operations overrides and financial approvals
+                </p>
+              </div>
+              <Link href="/ops/activity-logs" className="text-xs font-bold text-blue-600 hover:underline">
+                Full audit log →
+              </Link>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-neutral-50/70 border-b border-neutral-100 text-neutral-400 text-[10px] uppercase font-bold tracking-wider">
+                  <tr>
+                    <th className="py-2.5 px-3">Timestamp</th>
+                    <th className="py-2.5 px-3">Admin</th>
+                    <th className="py-2.5 px-3">Action Description</th>
+                    <th className="py-2.5 px-3">Reference</th>
+                    <th className="py-2.5 px-3 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-100">
+                  {sensitiveRows.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-neutral-400">
+                        No recent admin activity.
+                      </td>
+                    </tr>
+                  )}
+                  {sensitiveRows.map((item) => (
+                    <tr key={item.id} className="hover:bg-neutral-50/60">
+                      <td className="py-3 px-3 text-neutral-500 whitespace-nowrap">{item.timestamp}</td>
+                      <td className="py-3 px-3 font-semibold text-[#001B40]">{item.adminName}</td>
+                      <td className="py-3 px-3 font-medium text-neutral-800">{item.action}</td>
+                      <td className="py-3 px-3 font-mono text-neutral-500">{item.reference}</td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center whitespace-nowrap shrink-0 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${statusClasses(
+                            item.status
+                          )}`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

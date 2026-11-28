@@ -1,10 +1,39 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-26 (Referrals Live API Integration — reused existing modals; Reports/Analytics UI reverted to mock)*
+*Last updated: 2026-11-28 (Dashboard, Platform Settings & Activity Log Live API Integration)*
 
 ---
 
-## 0. Latest Session — Referrals Live API Integration (existing modals reused) + Reports/Analytics Data Layer
+## 0. Latest Session — Dashboard, Platform Settings & Activity Log Modules Live API Integration
+
+### A. Data layers
+- `lib/api/admin-dashboard.ts` — `getAdminDashboardOverviewApi` (`GET /admin/dashboard/overview?range=&from=&to=`; `range` ∈ `today|7d|30d|90d|custom`) returning the full typed `BackendDashboardOverviewResponse` (`period`, `attention`, `headline`, `kpis`, `analyticsChart`, `mostRequestedTrades`, `mostActiveLocations`, `mostActiveWorkers`, `recentSensitiveActions`). Kept `getAdminDashboardApi` (`GET /admin/dashboard`).
+- `lib/api/admin-settings.ts` — `getAdminSettingsApi` (`GET /admin/settings`) + `updateAdminSettingsTabApi` (`PATCH /admin/settings/{tab}`) + `AdminSettingsTab` + `mapBackendSettingsToAdminPlatformSettings` (kobo strings → numbers via `toKoboNumber`).
+- `lib/api/admin-audits.ts` — `getAdminAuditsApi` (`GET /admin/audits`: server-side `q`/`actorId`/`objectType`/`sensitivity`/`category`/`target`/`from`/`to`/`limit`/`cursor`, plus `admins[]`/`objectTypes[]`/`sensitiveCount` metadata) and `exportAdminAuditsApi` (`GET /admin/audits/export?format=CSV|JSON&...&reason=` → `{ filename, contentType, exportedAt, exportedBy, sha256, recordCount, content }`). Export params accept all list filters.
+
+### B. UI wiring (no dummy data)
+- `OpsDashboardView.tsx`: replaced the 9-call `Promise.allSettled` fan-out + mock fallbacks (locations / workers / chart) with a **single** `getAdminDashboardOverviewApi` call driving every section — 8 attention cards (`attention.*`, incl. `refundsAwaitingApprovalKobo`), 2 headline metrics with deltas, all 9 KPI chips, 3-series SVG analytics chart (+ `analyticsChart.totals` legend values), trades/locations/workers breakdowns, and the recent sensitive-actions table (real `status` → colour pill, `humanizeAction`, `objectType` suffix). Only the attention cards' static copy / severity / link text / hrefs remain from `MOCK_ATTENTION_ITEMS`; counts are live. Greeting name via `getAccountProfileApi`.
+- `OpsSettingsView.tsx`: was 100% mock (`INITIAL_ADMIN_SETTINGS`) with no persistence. Now: live load via `getAdminSettingsApi`, per-tab slice setters, and `saveTab()` → `updateAdminSettingsTabApi`. `payments`/`withdrawals`/`security` saves **and** the maintenance kill-switch go through `confirmAndRun` → `OpsSecurityPinModal` (async `onSuccess`). Money fields edit kobo↔naira (`koboToNaira` / `nairaToKobo`); on save error the form re-syncs from `getAdminSettingsApi`. Region/bank dropdowns union the backend value with static defaults.
+- `OpsActivityLogsView.tsx`: filtering is now **server-side** (350 ms debounced `q`, `actorId`, `objectType`, `category`, `sensitivity`) with cursor pagination via `usePagedList`; admin/object dropdown options come from each page's `admins[]` / `objectTypes[]`; the "Sensitive Only" pill shows `meta.sensitiveCount`. Compliance export calls the real signed endpoint and downloads `res.content` as `res.filename` — the fabricated `"SHA-256:" + Math.random()` hash and hardcoded `"Simeon Daniel (Operations Admin)"` are gone (toast uses `res.exportedBy` / `res.recordCount` / `res.sha256`).
+- `OpsActivityLogDetailDrawer.tsx`: added conditional "Admin email" (`adminEmail`) and "Outcome" (`status`) rows.
+- `features/admin/types.ts`: `SensitiveAdminAction.status` widened to `string` (real backend outcomes e.g. `Approved`/`Rejected`/`Processed`).
+
+### C. API gaps surfaced (verified against the current UI — no UI source in the response)
+1. **Dashboard — KPI-chip deltas**: the contract supplies period-over-period deltas only for the two headline metrics (`platformTurnoverDelta`, `grossTransactionVolumeDelta`), not for the 9 KPI chips. The chip component supports a delta but receives none.
+2. **Dashboard — custom date picker**: the `custom` range pill exists but there is no from/to date-picker control; choosing "custom" falls back to a 30-day window, although the backend supports `range=custom&from=&to=`.
+3. **Activity Log — per-category counts**: only "All Operations" (`totalCount`) and "Sensitive Only" (`sensitiveCount`) have counts. The `FINANCE` and `SECURITY` quick-filter pills have **no** count (the list response exposes no per-category totals).
+4. **Activity Log — row-level change diff**: the table/drawer render `details` as a raw string. `details` is returned as a free-form object (no explicit before/after shape), so the "State Transition Diff" view only renders when the string happens to contain "→". No per-row integrity/signature field exists (sha256 is export-only).
+5. **Settings — per-tab role labels**: "Restricted · Finance Admin and above" / "Restricted · Super Admin only" are static copy; no endpoint returns the required scope/role per tab.
+6. **Settings — enumerations**: default-region, payout-bank, free-cancellation-window, refund-window and session-timeout option sets are hardcoded (no enumeration endpoint). The cancellation-window select is limited to 1/2/4 h (backend allows 0–168), the refund window to 24/48/72 h (backend allows 1–720), and session timeout to 30/120 min (backend allows 5–1440).
+7. **Settings — last-updated provenance**: `GET /admin/settings` returns `updatedBy`/`updatedAt`, but the UI does not display them.
+
+### D. Verification
+- `npx tsc --noEmit` → 0 errors.
+- ESLint on the changed files → only the codebase-wide, pre-existing `react-hooks/set-state-in-effect` convention (parity with `OpsFinanceView.tsx`, `OpsWorkerVerificationsView.tsx`).
+
+---
+
+## 0. Prior Session — Referrals Live API Integration (existing modals reused) + Reports/Analytics Data Layer
 
 ### A. Data layers
 - `lib/api/admin-referrals.ts` — Admin Referrals contract: `getAdminReferralSummaryApi` (`GET /admin/referrals/summary`), `getAdminReferralsApi` (`GET /admin/referrals` with `q`, `status` (`ALL|Converted|Pending|Suspended`), `payoutStatus` (`ALL|Paid|Pending|Withheld`), `limit`, `cursor`), `decideAdminReferralApi` (`POST /admin/referrals/{id}/decision` — `approve|reject|hold`), `releaseAdminReferralHoldApi` (`POST /admin/referrals/{id}/release-hold`), `batchDecideAdminReferralsApi` (`POST /admin/referrals/batch-decision`, 1–100 ids), `getAdminReferralPolicyApi`/`updateAdminReferralPolicyApi` (`/admin/referral-policy`), `getAdminReferralControlsApi`/`updateAdminReferralControlsApi` (`/admin/referral-controls`); plus `mapBackendReferralToAdminReferral`.

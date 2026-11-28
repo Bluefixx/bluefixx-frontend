@@ -95,7 +95,8 @@ export interface SensitiveAdminAction {
   adminName: string;
   action: string;
   reference: string;
-  status: "Approved" | "Suspended" | "Processed" | "Info";
+  /** Backend-recorded outcome (e.g. `Approved`, `Rejected`, `Processed`). */
+  status: string;
 }
 
 // ==========================================
@@ -830,9 +831,18 @@ export interface AdminAuditLog {
   id: string;
   dateTime: string;
   adminName: string;
+  /** Acting administrator's email when the backend supplies it. */
+  adminEmail?: string;
   action: string;
   isSensitive: boolean;
+  /** Backend sensitivity classification: `SENSITIVE` | `STANDARD`. */
+  sensitivity?: string;
+  /** Backend-recorded action outcome (e.g. `Approved`, `Rejected`). */
+  status?: string;
+  /** Human-readable object/entity label (backend `objectType` or derived). */
   object: string;
+  /** Raw backend object/entity type. */
+  objectType?: string;
   objectId: string;
   change: string;
   ipAddress?: string;

@@ -2,22 +2,39 @@ import { apiClient } from "./client";
 import { AdminAuditLog } from "@/features/admin/types";
 
 // ============================================================================
-// Backend Contracts (Admin Audit / Activity Log API Contract)
+// Backend Contracts (Admin Activity Logs & Audit Report API Contract)
 // Prefix: /api/v1 · Requires an admin bearer token with REPORTS scope.
-// GET /admin/audits?target=&limit=&cursor= returns records newest-first:
-//   { id, actorId, action, target, details, createdAt }
+// GET /admin/audits returns a cursor-paginated envelope:
+//   { items, totalCount, sensitiveCount, admins, objectTypes, nextCursor }
 // Errors use { "error": { code, message } }.
 // ============================================================================
+
+export type AuditSensitivity = "ALL" | "SENSITIVE" | "STANDARD";
+export type AuditCategory = "ALL" | "SENSITIVE" | "FINANCE" | "SECURITY";
 
 export interface BackendAdminAuditItem {
   id: string;
   actorId?: string | null;
-  /** Not part of the documented schema, tolerated if the backend includes it. */
+  /** Admin display name resolved by the backend. */
+  adminName?: string | null;
+  adminEmail?: string | null;
+  /** Tolerated alias for `adminName` on older payloads. */
   actorName?: string | null;
   action?: string | null;
   target?: string | null;
+  /** Entity/object type, e.g. `Withdrawal`, `Verification`, `Settings`. */
+  objectType?: string | null;
+  sensitivity?: string | null;
+  isSensitive?: boolean | null;
+  status?: string | null;
+  ipAddress?: string | null;
   details?: unknown;
   createdAt?: string | null;
+}
+
+export interface BackendAuditAdminRef {
+  id: string;
+  fullName?: string | null;
 }
 
 interface BackendAuditListEnvelope {
@@ -26,13 +43,26 @@ interface BackendAuditListEnvelope {
   results?: BackendAdminAuditItem[];
   totalCount?: number;
   total?: number;
+  sensitiveCount?: number;
+  admins?: BackendAuditAdminRef[];
+  objectTypes?: string[];
   nextCursor?: string | null;
   cursor?: string | null;
 }
 
 export interface GetAdminAuditsParams {
-  /** Optional target UUID (user, booking, or entity) to scope activity. */
+  /** Free-text search across action, target, objectType, and admin name. */
+  q?: string;
+  /** Filter by acting administrator id. */
+  actorId?: string;
+  /** Filter by entity/object type. */
+  objectType?: string;
+  sensitivity?: AuditSensitivity;
+  category?: AuditCategory;
+  /** Exact target/object id filter. */
   target?: string;
+  from?: string; // ISO 8601
+  to?: string;   // ISO 8601
   limit?: number;
   cursor?: string;
 }
@@ -40,7 +70,35 @@ export interface GetAdminAuditsParams {
 export interface AdminAuditPage {
   items: AdminAuditLog[];
   totalCount: number;
+  sensitiveCount: number;
+  /** Admin filter options supplied by the backend (exhaustive). */
+  admins: BackendAuditAdminRef[];
+  /** Object-type filter options supplied by the backend (exhaustive). */
+  objectTypes: string[];
   nextCursor: string | null;
+}
+
+export interface AdminAuditExportParams {
+  format?: "CSV" | "JSON";
+  q?: string;
+  actorId?: string;
+  objectType?: string;
+  category?: AuditCategory;
+  sensitivity?: AuditSensitivity;
+  target?: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+}
+
+export interface AdminAuditExportResponse {
+  filename: string;
+  contentType: string;
+  exportedAt: string;
+  exportedBy: string;
+  sha256: string;
+  recordCount: number;
+  content: string;
 }
 
 // ============================================================================
@@ -61,15 +119,17 @@ function formatDateTime(value?: string | null): string {
   });
 }
 
-/** "withdrawal.approved" / "WithdrawalApproved" -> "Withdrawal approved". */
+/** "withdrawal.approved" / "WithdrawalApproved" / "WITHDRAWAL_DECISION" -> "Withdrawal decision". */
 function humanizeAction(raw?: string | null): string {
   if (!raw) return "Activity";
-  const spaced = raw
+  let spaced = raw
     .replace(/[_.]+/g, " ")
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/\s+/g, " ")
     .trim();
   if (!spaced) return "Activity";
+  // SCREAMING_SNAKE → sentence case.
+  if (spaced === spaced.toUpperCase()) spaced = spaced.toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
@@ -126,7 +186,7 @@ const SENSITIVE_KEYWORDS = [
   "revoke",
 ];
 
-/** Heuristic sensitivity flag derived from the action verb (no backend field). */
+/** Fallback sensitivity heuristic used only when the backend omits the flag. */
 function isSensitiveAction(action?: string | null): boolean {
   const a = (action || "").toLowerCase();
   return SENSITIVE_KEYWORDS.some((keyword) => a.includes(keyword));
@@ -142,22 +202,45 @@ function stringifyDetails(details: unknown): string {
   }
 }
 
+/** Pulls a human reason out of a structured `details` payload when present. */
+function extractReason(details: unknown): string | undefined {
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    const reason = (details as Record<string, unknown>).reason;
+    if (typeof reason === "string" && reason.trim()) return reason;
+  }
+  return undefined;
+}
+
 // ============================================================================
 // Data Mapper: Backend Audit -> Frontend AdminAuditLog
 // ============================================================================
 
 export function mapBackendAuditToAdminAuditLog(item: BackendAdminAuditItem): AdminAuditLog {
   const detailsText = stringifyDetails(item.details);
+  const objectType = item.objectType || classifyObject(item.action);
+
+  const isSensitive =
+    typeof item.isSensitive === "boolean"
+      ? item.isSensitive
+      : item.sensitivity
+      ? item.sensitivity.toUpperCase() === "SENSITIVE"
+      : isSensitiveAction(item.action);
+
   return {
     id: item.id,
     dateTime: formatDateTime(item.createdAt),
-    adminName: item.actorName || item.actorId || "System",
+    adminName: item.adminName || item.actorName || item.actorId || "System",
+    adminEmail: item.adminEmail ?? undefined,
     action: humanizeAction(item.action),
-    isSensitive: isSensitiveAction(item.action),
-    object: classifyObject(item.action),
+    isSensitive,
+    sensitivity: item.sensitivity ?? (isSensitive ? "SENSITIVE" : "STANDARD"),
+    status: item.status ?? undefined,
+    object: objectType,
+    objectType: item.objectType ?? undefined,
     objectId: item.target || "—",
     change: detailsText,
-    reason: typeof item.details === "string" ? item.details : undefined,
+    ipAddress: item.ipAddress ?? undefined,
+    reason: typeof item.details === "string" ? item.details : extractReason(item.details),
     actorId: item.actorId ?? undefined,
     target: item.target ?? undefined,
     details: detailsText,
@@ -169,10 +252,20 @@ export function mapBackendAuditToAdminAuditLog(item: BackendAdminAuditItem): Adm
 // API Client Functions
 // ============================================================================
 
-/** GET /api/v1/admin/audits?target=&limit=&cursor= */
+/**
+ * GET /api/v1/admin/audits
+ * Server-side filtered, cursor-paginated audit trail (newest-first).
+ */
 export async function getAdminAuditsApi(params?: GetAdminAuditsParams): Promise<AdminAuditPage> {
   const queryParams: Record<string, string | number> = {};
-  if (params?.target) queryParams.target = params.target.trim();
+  if (params?.q?.trim()) queryParams.q = params.q.trim();
+  if (params?.actorId && params.actorId !== "ALL") queryParams.actorId = params.actorId;
+  if (params?.objectType && params.objectType !== "ALL") queryParams.objectType = params.objectType;
+  if (params?.sensitivity && params.sensitivity !== "ALL") queryParams.sensitivity = params.sensitivity;
+  if (params?.category && params.category !== "ALL") queryParams.category = params.category;
+  if (params?.target?.trim()) queryParams.target = params.target.trim();
+  if (params?.from) queryParams.from = params.from;
+  if (params?.to) queryParams.to = params.to;
   if (params?.limit) queryParams.limit = params.limit;
   if (params?.cursor) queryParams.cursor = params.cursor;
 
@@ -181,14 +274,41 @@ export async function getAdminAuditsApi(params?: GetAdminAuditsParams): Promise<
   });
 
   const rawItems = Array.isArray(res) ? res : res.items || res.data || res.results || [];
-  const totalCount = Array.isArray(res)
-    ? rawItems.length
-    : res.totalCount ?? res.total ?? rawItems.length;
-  const nextCursor = Array.isArray(res) ? null : res.nextCursor || res.cursor || null;
+  const items = rawItems.map(mapBackendAuditToAdminAuditLog);
+  const isArray = Array.isArray(res);
 
   return {
-    items: rawItems.map(mapBackendAuditToAdminAuditLog),
-    totalCount,
-    nextCursor,
+    items,
+    totalCount: isArray ? rawItems.length : res.totalCount ?? res.total ?? rawItems.length,
+    sensitiveCount: isArray
+      ? rawItems.filter((i) => mapBackendAuditToAdminAuditLog(i).isSensitive).length
+      : res.sensitiveCount ?? items.filter((i) => i.isSensitive).length,
+    admins: isArray ? [] : res.admins || [],
+    objectTypes: isArray ? [] : res.objectTypes || [],
+    nextCursor: isArray ? null : res.nextCursor || res.cursor || null,
   };
+}
+
+/**
+ * GET /api/v1/admin/audits/export?format=&category=&sensitivity=&from=&to=&reason=
+ * Returns a signed (SHA-256) CSV/JSON compliance export payload.
+ */
+export async function exportAdminAuditsApi(
+  params?: AdminAuditExportParams
+): Promise<AdminAuditExportResponse> {
+  const queryParams: Record<string, string> = {};
+  queryParams.format = params?.format || "CSV";
+  if (params?.q?.trim()) queryParams.q = params.q.trim();
+  if (params?.actorId && params.actorId !== "ALL") queryParams.actorId = params.actorId;
+  if (params?.objectType && params.objectType !== "ALL") queryParams.objectType = params.objectType;
+  if (params?.category && params.category !== "ALL") queryParams.category = params.category;
+  if (params?.sensitivity && params.sensitivity !== "ALL") queryParams.sensitivity = params.sensitivity;
+  if (params?.target?.trim()) queryParams.target = params.target.trim();
+  if (params?.from) queryParams.from = params.from;
+  if (params?.to) queryParams.to = params.to;
+  if (params?.reason?.trim()) queryParams.reason = params.reason.trim();
+
+  return apiClient.get<AdminAuditExportResponse>("/admin/audits/export", {
+    params: queryParams,
+  });
 }

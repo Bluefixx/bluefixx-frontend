@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AttentionItem, MarketplaceHealthKPI, SensitiveAdminAction } from "../types";
-import { MOCK_ATTENTION_ITEMS } from "../mockData";
 import {
   getAdminDashboardOverviewApi,
   BackendDashboardOverviewResponse,
@@ -12,6 +11,81 @@ import {
 import { getAccountProfileApi } from "@/lib/api/account";
 import { AccountProfile } from "@/types/customer";
 import { koboToNaira } from "@/lib/utils/currency";
+
+const BASE_ATTENTION_ITEMS: AttentionItem[] = [
+  {
+    id: "att-1",
+    count: 0,
+    title: "Open disputes",
+    description: "Cases pending administrative mediation",
+    level: "critical",
+    actionText: "View disputes →",
+    href: "/ops/disputes",
+  },
+  {
+    id: "att-2",
+    count: 0,
+    title: "Failed withdrawals",
+    description: "Payout exceptions requiring review or retry",
+    level: "critical",
+    actionText: "View payouts →",
+    href: "/ops/finance?tab=withdrawals",
+  },
+  {
+    id: "att-3",
+    count: 0,
+    title: "Safety incidents",
+    description: "Escalated incidents on active job sites",
+    level: "critical",
+    actionText: "Action →",
+    href: "/ops/safety",
+  },
+  {
+    id: "att-4",
+    count: 0,
+    title: "Workers pending verification",
+    description: "Awaiting ID and artisan certificate sign-off",
+    level: "high",
+    actionText: "Review queue →",
+    href: "/ops/verification",
+  },
+  {
+    id: "att-5",
+    count: 0,
+    title: "Support tickets",
+    description: "Customer or worker tickets requiring response",
+    level: "high",
+    actionText: "Support queue →",
+    href: "/ops/support",
+  },
+  {
+    id: "att-6",
+    count: 0,
+    title: "Active jobs requiring attention",
+    description: "Jobs flagged with delivery or payment exceptions",
+    level: "high",
+    actionText: "Inspect jobs →",
+    href: "/ops/jobs",
+  },
+  {
+    id: "att-7",
+    count: 0,
+    title: "Reported reviews",
+    description: "Reviews flagged for moderation",
+    level: "monitor",
+    actionText: "Moderate →",
+    href: "/ops/reviews",
+  },
+  {
+    id: "att-8",
+    count: 0,
+    title: "Refunds awaiting approval",
+    description: "Pending escrow refund sign-off",
+    level: "monitor",
+    actionText: "Refund queue →",
+    href: "/ops/finance?tab=refunds",
+  },
+];
 
 /** Window length in days per selectable range ("custom" falls back to 30 days). */
 const RANGE_DAYS: Record<DashboardRange, number> = {
@@ -223,7 +297,7 @@ export function OpsDashboardView() {
       "att-7": attention?.reportedReviews,
       "att-8": attention?.refundsAwaitingApproval,
     };
-    return MOCK_ATTENTION_ITEMS.map((item) => {
+    return BASE_ATTENTION_ITEMS.map((item) => {
       const live = overrides[item.id];
       const next = typeof live === "number" ? { ...item, count: live } : item;
       if (item.id === "att-8" && attention?.refundsAwaitingApprovalKobo !== undefined) {

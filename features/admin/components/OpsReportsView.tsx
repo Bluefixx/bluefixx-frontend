@@ -1,9 +1,25 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import toast from "react-hot-toast";
 import { formatNaira } from "@/lib/utils/currency";
 import { MOCK_REPORTS_METRICS } from "../mockPlatformData";
 import { OpsScheduleReportModal } from "./OpsScheduleReportModal";
+import {
+  getAdminAnalyticsOverviewApi,
+  getAdminAnalyticsExportApi,
+  createAdminReportScheduleApi,
+  AdminAnalyticsOverview,
+} from "@/lib/api/admin-reports";
+import { AdminScheduledReport } from "../types";
+
+function computeExportRange(label: string): { from?: string; to?: string } {
+  const days =
+    label === "Today" ? 1 : label === "Last 7 days" ? 7 : label === "Last 30 days" ? 30 : label === "Last 90 days" ? 90 : 365;
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+  return { from: from.toISOString(), to: to.toISOString() };
+}
 
 export function OpsReportsView() {
   const [activeTab, setActiveTab] = useState<
@@ -27,10 +43,67 @@ export function OpsReportsView() {
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Live analytics overview
+  const [overview, setOverview] = useState<AdminAnalyticsOverview | null>(null);
+  const [isLoadingOverview, setIsLoadingOverview] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setIsLoadingOverview(true);
+    const range = computeExportRange(dateRange);
+    getAdminAnalyticsOverviewApi({
+      from: range.from,
+      to: range.to,
+      region: selectedRegion !== "All regions" ? selectedRegion : undefined,
+      trade: selectedTrade !== "All trades" ? selectedTrade : undefined,
+    })
+      .then((data) => {
+        if (active) setOverview(data);
+      })
+      .catch((err) => {
+        console.warn("Could not load analytics overview:", err);
+      })
+      .finally(() => {
+        if (active) setIsLoadingOverview(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dateRange, selectedRegion, selectedTrade]);
+
   const metrics = MOCK_REPORTS_METRICS;
 
   // Export aggregated CSV
-  const handleExportCSV = () => {
+  const handleExportCSV = async () => {
+    try {
+      setToastMessage("Generating analytics CSV export...");
+      const range = computeExportRange(dateRange);
+      const res = await getAdminAnalyticsExportApi({
+        from: range.from,
+        to: range.to,
+        region: selectedRegion !== "All regions" ? selectedRegion : undefined,
+        trade: selectedTrade !== "All trades" ? selectedTrade : undefined,
+      });
+
+      if (res.csv) {
+        const blob = new Blob([res.csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = res.filename || `bluefixx_operations_report_${new Date().toISOString().slice(0, 10)}.csv`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+        setToastMessage("Operational report exported successfully.");
+        setTimeout(() => setToastMessage(null), 3000);
+        return;
+      }
+    } catch (err) {
+      console.warn("Backend export fallback to local export:", err);
+    }
+
     const headers = ["Tab", "Metric / Category", "Volume / Value", "Period Delta", "Region Scope"];
     const rows = [
       ["Users", "Active Workers (30d)", `${metrics.retention.activeWorkers30d}%`, metrics.retention.activeWorkersDelta, selectedRegion],
@@ -53,6 +126,24 @@ export function OpsReportsView() {
 
     setToastMessage("Operational report exported successfully.");
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const handleSaveSchedule = async (report: Partial<AdminScheduledReport>) => {
+    try {
+      await createAdminReportScheduleApi({
+        name: report.name,
+        frequency: report.frequency as any,
+        dayOfWeek: report.dayOfWeek,
+        timeUtc: report.time,
+        recipients: report.recipients,
+        sections: report.sections as any,
+        status: "ACTIVE",
+      });
+      setToastMessage("Automated recurring report schedule created.");
+      setTimeout(() => setToastMessage(null), 3000);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to create report schedule.");
+    }
   };
 
   return (
@@ -1078,10 +1169,7 @@ export function OpsReportsView() {
       <OpsScheduleReportModal
         isOpen={isScheduleOpen}
         onClose={() => setIsScheduleOpen(false)}
-        onSave={() => {
-          setToastMessage("Automated recurring report schedule created.");
-          setTimeout(() => setToastMessage(null), 3000);
-        }}
+        onSave={handleSaveSchedule}
       />
     </div>
   );

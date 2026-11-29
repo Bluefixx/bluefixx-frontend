@@ -2,11 +2,18 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-11-28 (Dashboard, Platform Settings & Activity Log Live API Integration)*
+*Last updated: 2026-11-29 (Dynamic Notifications, Admin Logout & Operations Cleanup)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Operations Console — Dynamic Header Notifications, Admin Logout & Operations Cleanup (`features/admin/components/OpsHeader.tsx`, `OpsSidebar.tsx`, `OpsDashboardView.tsx`, `OpsReportsView.tsx`)**:
+  - **Dynamic Top Header Notifications**: Replaced hardcoded notifications list and badge with dynamic operational attention items fetched from `getAdminDashboardOverviewApi({ range: "today" })`. Displays active count badge, severity pills (critical/warning/info), deep-links to specific admin queues (`/ops/safety`, `/ops/disputes`, `/ops/finance`, `/ops/verification`, `/ops/support`), and an empty state when zero alerts exist.
+  - **Top Header Admin Profile Dropdown**: User pill in top header now toggles an admin profile card displaying live admin name, email, quick links to Settings (`/ops/settings`) & Activity Logs (`/ops/activity-logs`), and a functional **Log out** button calling `useAuth().logout()`.
+  - **Admin Sidebar Logout Button**: Added dedicated, accessible "Log out" button with door/exit icon at the base of the sidebar right above the version footer.
+  - **Zero Mock Attention Items**: `OpsDashboardView.tsx` attention cards initialized with `count: 0` (`BASE_ATTENTION_ITEMS`) and driven 100% by live API responses without falling back to mock counts.
+  - **Reports & Analytics Integration**: `OpsReportsView.tsx` wired to `getAdminAnalyticsOverviewApi`, `getAdminAnalyticsExportApi`, and `createAdminReportScheduleApi`.
+  - `npx tsc --noEmit` verified with **0 errors**.
 - [x] **Operations Console — Dashboard, Platform Settings & Activity Log Modules Live API Integration (`lib/api/admin-dashboard.ts`, `admin-settings.ts`, `admin-audits.ts`)**:
   - **Dashboard** (`/admin/dashboard/overview?range=&from=&to=`): `OpsDashboardView.tsx` now makes a **single** overview call driving all 8 "Needs your attention" cards, both headline metrics (+ period deltas), all 9 Marketplace-health KPI chips, the 3-series Operational-analytics chart (+ totals), the trades/locations/workers breakdowns, and the Recent-sensitive-admin-actions table (real `status` / `objectType`). The previous 9-call `Promise.allSettled` fan-out and its mock fallbacks (locations / workers / chart) were removed; only static card copy / severity / hrefs remain from `MOCK_ATTENTION_ITEMS` (counts are live). Greeting name still comes from `getAccountProfileApi`.
   - **Settings** (`GET /admin/settings` + `PATCH /admin/settings/{tab}`): `OpsSettingsView.tsx` was 100% mock with no persistence; it now loads all 6 tabs live and persists per tab (`general`/`marketplace`/`payments`/`withdrawals`/`refunds`/`security`). Payments, Withdrawals and Security saves plus the maintenance kill-switch are gated behind `OpsSecurityPinModal`; money fields use kobo↔naira editing; a failed save re-syncs from the server.

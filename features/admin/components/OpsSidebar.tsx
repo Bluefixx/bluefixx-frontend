@@ -3,7 +3,9 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams, useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+import { useAuth } from "@/lib/stores/auth-store";
 import { getAdminVerificationStatsApi } from "@/lib/api/admin-verification";
 import { getAdminJobsApi } from "@/lib/api/admin-jobs";
 import {
@@ -44,6 +46,20 @@ interface NavGroup {
 export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const { logout } = useAuth();
+
+  const handleLogout = async () => {
+    try {
+      toast.loading("Signing out...", { id: "admin-sidebar-logout" });
+      await logout();
+      toast.success("Signed out successfully.", { id: "admin-sidebar-logout" });
+      router.push("/login");
+    } catch {
+      toast.error("Redirecting to sign in...", { id: "admin-sidebar-logout" });
+      router.push("/login");
+    }
+  };
 
   // Dynamic badge counts from live APIs
   const [pendingVerificationCount, setPendingVerificationCount] = useState<number>(0);
@@ -536,8 +552,8 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                         type="button"
                         onClick={() => toggleGroup(item.name)}
                         className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${isChildActive || isExactActive
-                            ? "text-[#001B40] font-bold"
-                            : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-900"
+                          ? "text-[#001B40] font-bold"
+                          : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-900"
                           }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -548,10 +564,10 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                           {typeof item.badge === "number" && (
                             <span
                               className={`whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded-md ${item.badgeColor === "red"
-                                  ? "bg-red-100 text-red-700"
-                                  : item.badgeColor === "blue"
-                                    ? "bg-blue-100 text-blue-700"
-                                    : "bg-amber-100 text-amber-700"
+                                ? "bg-red-100 text-red-700"
+                                : item.badgeColor === "blue"
+                                  ? "bg-blue-100 text-blue-700"
+                                  : "bg-amber-100 text-amber-700"
                                 }`}
                             >
                               {item.badge}
@@ -574,8 +590,8 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                         href={item.href}
                         onClick={onCloseMobile}
                         className={`flex items-center justify-between px-3 py-2 rounded-xl text-xs font-semibold transition-all ${isExactActive
-                            ? "bg-[#001B40] text-white shadow-xs"
-                            : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-900"
+                          ? "bg-[#001B40] text-white shadow-xs"
+                          : "text-neutral-600 hover:bg-neutral-100/70 hover:text-neutral-900"
                           }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -585,12 +601,12 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                         {typeof item.badge === "number" && (
                           <span
                             className={`whitespace-nowrap shrink-0 px-1.5 py-0.5 text-[10px] font-bold rounded-md ${isExactActive
-                                ? "bg-white/20 text-white"
-                                : item.badgeColor === "red"
-                                  ? "bg-red-100 text-red-700"
-                                  : item.badgeColor === "blue"
-                                    ? "bg-blue-100 text-blue-700"
-                                    : "bg-amber-100 text-amber-700"
+                              ? "bg-white/20 text-white"
+                              : item.badgeColor === "red"
+                                ? "bg-red-100 text-red-700"
+                                : item.badgeColor === "blue"
+                                  ? "bg-blue-100 text-blue-700"
+                                  : "bg-amber-100 text-amber-700"
                               }`}
                           >
                             {item.badge}
@@ -611,20 +627,20 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
                               href={sub.href}
                               onClick={onCloseMobile}
                               className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-xs transition-all ${isSubActive
-                                  ? "bg-[#001B40] text-white font-bold shadow-2xs"
-                                  : "text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50"
+                                ? "bg-[#001B40] text-white font-bold shadow-2xs"
+                                : "text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50"
                                 }`}
                             >
                               <span className="truncate">{sub.name}</span>
                               {typeof sub.badge === "number" && (
                                 <span
                                   className={`whitespace-nowrap shrink-0 px-1.5 py-0.2 text-[9px] font-bold rounded-sm ml-1.5 ${isSubActive
-                                      ? "bg-white/20 text-white"
-                                      : sub.badgeColor === "red"
-                                        ? "bg-red-100 text-red-700"
-                                        : sub.badgeColor === "blue"
-                                          ? "bg-blue-100 text-blue-700"
-                                          : "bg-amber-100 text-amber-700"
+                                    ? "bg-white/20 text-white"
+                                    : sub.badgeColor === "red"
+                                      ? "bg-red-100 text-red-700"
+                                      : sub.badgeColor === "blue"
+                                        ? "bg-blue-100 text-blue-700"
+                                        : "bg-amber-100 text-amber-700"
                                     }`}
                                 >
                                   {sub.badge}
@@ -643,8 +659,24 @@ export function OpsSidebar({ onCloseMobile }: OpsSidebarProps) {
         ))}
       </div>
 
+      {/* Logout Action in Sidebar */}
+      <div className="p-3 border-t border-neutral-200/90">
+        <button
+          type="button"
+          onClick={handleLogout}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 hover:text-red-700 transition-colors cursor-pointer text-left"
+        >
+          <svg className="w-4 h-4 text-red-500 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Log out</span>
+        </button>
+      </div>
+
       {/* Footer Version Tag */}
-      <div className="p-3 border-t border-neutral-200/90 text-center">
+      <div className="px-3 pb-3 text-center">
         <span className="text-[10px] text-neutral-400 font-medium">
           Bluefixx Admin v1.4 · Lagos region
         </span>

@@ -1,10 +1,46 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-28 (Dashboard, Platform Settings & Activity Log Live API Integration)*
+*Last updated: 2026-11-29 (Dynamic Notifications, Admin Logout & Dashboard Cleanup)*
 
 ---
 
-## 0. Latest Session — Dashboard, Platform Settings & Activity Log Modules Live API Integration
+## 0. Latest Session — Dynamic Operational Notifications Header, Admin Logout & Dashboard Cleanup
+
+### A. Dynamic Operational Attention Alerts Header (`features/admin/components/OpsHeader.tsx`)
+- **Real-time Notifications Bell**: Replaced static dummy notifications (`Safety Incident #INC-4019`, `24 Workers Pending Verification`, `Failed Withdrawal ₦120k`) and hardcoded "4 Critical" badge with a live operational alerts engine powered by `getAdminDashboardOverviewApi({ range: "today" })`.
+- **Computed Attention Items**:
+  - `safetyIncidents` → Direct link to `/ops/safety` (Critical)
+  - `openDisputes` → Direct link to `/ops/disputes` (Critical)
+  - `failedWithdrawals` → Direct link to `/ops/finance?tab=withdrawals` (Critical)
+  - `workersPendingVerification` → Direct link to `/ops/verification` (Warning)
+  - `refundsAwaitingApproval` → Direct link to `/ops/finance?tab=refunds` (Warning)
+  - `openSupportTickets` → Direct link to `/ops/support` (Info)
+- **Header Badge & Empty States**:
+  - Dynamically renders total count badge when `> 0`.
+  - Badges with critical items use warning red (`bg-red-500`); standard alerts use `#001B40`.
+  - Empty state renders a clean "All caught up · No outstanding operational attention items requiring admin triage" screen.
+
+### B. Header Profile Menu & Logout (`features/admin/components/OpsHeader.tsx`)
+- The user pill is now an interactive dropdown menu with outside-click listener.
+- Displays logged-in admin's `adminName`, `adminEmail`, and an "Operations Admin" badge.
+- Navigation links to Platform Settings (`/ops/settings`) and Activity Logs & Audits (`/ops/activity-logs`).
+- Integrated **Log out** button using `useAuth().logout()`, displaying toast feedback and smoothly redirecting to `/login`.
+
+### C. Sidebar Logout Action (`features/admin/components/OpsSidebar.tsx`)
+- Added an accessible "Log out" button directly above the sidebar footer version tag (`Bluefixx Admin v1.4`).
+- Calls `logout()` with feedback toasts and redirects to `/login`.
+
+### D. OpsDashboardView & OpsReportsView Cleanup
+- `OpsDashboardView.tsx`: Completely eradicated `MOCK_ATTENTION_ITEMS` imports. Replaced with `BASE_ATTENTION_ITEMS` which defaults every count to 0 and updates them strictly from `data?.attention`. Fixed severity typing to strictly align with `"critical" | "high" | "monitor"`.
+- `OpsReportsView.tsx`: Fully integrated with live analytics APIs (`getAdminAnalyticsOverviewApi`, `getAdminAnalyticsExportApi`, `createAdminReportScheduleApi`).
+- `lib/api/admin-jobs.ts`: Added optional `pin?: string` to `ForceReleaseEscrowPayload` and `RefundEscrowPayload`.
+
+### E. Verification
+- `npx tsc --noEmit` verified with **0 errors**.
+
+---
+
+## 0. Prior Session — Dashboard, Platform Settings & Activity Log Modules Live API Integration
 
 ### A. Data layers
 - `lib/api/admin-dashboard.ts` — `getAdminDashboardOverviewApi` (`GET /admin/dashboard/overview?range=&from=&to=`; `range` ∈ `today|7d|30d|90d|custom`) returning the full typed `BackendDashboardOverviewResponse` (`period`, `attention`, `headline`, `kpis`, `analyticsChart`, `mostRequestedTrades`, `mostActiveLocations`, `mostActiveWorkers`, `recentSensitiveActions`). Kept `getAdminDashboardApi` (`GET /admin/dashboard`).

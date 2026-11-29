@@ -814,14 +814,19 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
                 )}
               </div>
 
-              {/* Chat Messages Timeline */}
-              <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-neutral-50/50">
-                {activeThread.kind === "quote" && activeThread.quoteId && (
+              {/* Prominent Live Price Negotiation Banner (Sticky above Chat Timeline) */}
+              {activeThread.kind === "quote" && activeThread.quoteId && (
+                <div className="p-3 sm:p-4 border-b border-neutral-200/90 bg-neutral-50/70">
                   <LiveNegotiationPanel
                     quoteId={activeThread.quoteId}
                     role="ARTISAN"
+                    variant="banner"
                   />
-                )}
+                </div>
+              )}
+
+              {/* Chat Messages Timeline */}
+              <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-4 bg-neutral-50/50">
                 <div className="flex justify-center">
                   <span className="text-[11px] font-medium text-neutral-500 bg-white border border-neutral-200/80 px-3.5 py-1 rounded-full shadow-2xs">
                     {activeThread.subtitle}

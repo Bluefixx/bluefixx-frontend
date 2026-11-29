@@ -658,6 +658,20 @@ function CustomerMessagesView() {
             </Link>
           </div>
 
+          {/* Prominent In-Drive Style Live Price Negotiation Banner (Mobile & Desktop) */}
+          {activeConversation !== "support" && (
+            <div className="p-3 sm:p-4 border-b border-neutral-200/90 bg-neutral-50/70">
+              <LiveNegotiationPanel
+                quoteId={activeConversation}
+                role="CUSTOMER"
+                variant="banner"
+                onAccepted={() => {
+                  toast.success("Quote accepted! Redirecting to bookings...");
+                }}
+              />
+            </div>
+          )}
+
           {/* Chat Messages Body */}
           <div className="p-4 sm:p-5 flex-1 space-y-4 overflow-y-auto">
             {/* Context notice */}

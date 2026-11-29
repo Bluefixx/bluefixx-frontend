@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { acceptOfferApi, getQuotesApi, getJobByIdApi } from "@/lib/api";
 import { koboToNaira } from "@/lib/utils/currency";
@@ -94,6 +95,7 @@ export default function CompareQuotesView({
   onAcceptSuccess,
   onCompletePayment,
 }: CompareQuotesViewProps) {
+  const router = useRouter();
   const [activeFilter, setActiveFilter] = useState<FilterType>("recommended");
   const [loadedQuotes, setLoadedQuotes] = useState<DetailedQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -473,13 +475,23 @@ export default function CompareQuotesView({
                     </button>
                   )
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setAcceptQuoteModal(quote)}
-                    className="w-full py-2.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white text-xs font-semibold transition-colors cursor-pointer text-center shadow-2xs"
-                  >
-                    Accept
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAcceptQuoteModal(quote)}
+                      className="flex-1 py-2.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white text-xs font-semibold transition-colors cursor-pointer text-center shadow-2xs"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => router.push(`/messages?quoteId=${quote.id}`)}
+                      className="px-3 py-2.5 rounded-xl border border-blue-600 hover:bg-blue-50 text-blue-800 text-xs font-bold transition-colors cursor-pointer text-center"
+                      title="Live inDrive-style price negotiation"
+                    >
+                      Negotiate ⇄
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
@@ -611,13 +623,20 @@ export default function CompareQuotesView({
             </div>
 
             {/* Action button */}
-            <div className="pt-2">
+            <div className="pt-2 flex flex-col sm:flex-row gap-2">
               <button
                 type="button"
                 onClick={() => handleOpenAcceptFromView(viewQuoteModal)}
-                className="w-full py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white text-xs font-semibold transition-colors cursor-pointer text-center shadow-2xs"
+                className="flex-1 py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white text-xs font-semibold transition-colors cursor-pointer text-center shadow-2xs"
               >
                 Accept Quote
+              </button>
+              <button
+                type="button"
+                onClick={() => router.push(`/messages?quoteId=${viewQuoteModal.id}`)}
+                className="flex-1 py-3 rounded-xl border border-blue-600 hover:bg-blue-50 text-blue-800 text-xs font-bold transition-colors cursor-pointer text-center"
+              >
+                Negotiate Price ⇄
               </button>
             </div>
           </div>

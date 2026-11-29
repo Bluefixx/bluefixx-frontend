@@ -2,11 +2,19 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-11-29 (Dynamic Notifications, Admin Logout & Operations Cleanup)*
+*Last updated: 2026-11-29 (Merged Live GPS Tracking PR & InDrive-Style Negotiation UX Enhancements)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Live GPS Tracking PR Merge & InDrive-Style Negotiation UX Enhancements (`origin/feat-live-gps-tracking`, `BookingLiveTracker.tsx`, `LiveNegotiationPanel.tsx`, `JobProgressTrackerView.tsx`, `ArtisanActiveJobDetailView.tsx`, `CompareQuotesView.tsx`, `messages/page.tsx`)**:
+  - **Live GPS Tracking Merged**: Merged `origin/feat-live-gps-tracking` into `main`. Added `BookingLiveTracker.tsx` (Google Maps JS API + satellite view + Leaflet/OpenStreetMap fallback, live distance/traffic ETA, artisan `I'm On The Way` / `Mark as Arrived` controls, Google Maps navigation intent deep-link, and customer exact GPS toggle). Mounted in `JobProgressTrackerView.tsx` and `ArtisanActiveJobDetailView.tsx`. Installed `leaflet` & `@types/leaflet`.
+  - **InDrive-Style Live Price Negotiation Enhancements**:
+    - Upgraded `LiveNegotiationPanel.tsx` with clock-skew safe 30-min countdown timer, round tracker (`Round X/10`), budget comparison pill (`WITHIN BUDGET`, `ABOVE BUDGET`, `BELOW BUDGET`), collapsible negotiation history trajectory, and decline action.
+    - Added **1-Tap Quick Counter Chips** (`-₦1,000`, `-₦2,000`, `-₦5,000`, `-10%`, and "Budget Target" for customers; `+₦1,000`, `+₦2,000`, `+₦5,000`, `+10%` for artisans).
+    - Fixed mobile invisibility by mounting `LiveNegotiationPanel` (`variant="banner"`) as a sticky top banner above the chat viewport in `messages/page.tsx` and `ArtisanMessagesView.tsx`.
+    - Added "Negotiate ⇄" quick buttons to `CompareQuotesView.tsx` on individual quote cards and detail dialog, deep-linking directly into `/messages?quoteId=...`.
+  - `npx tsc --noEmit` verified with **0 errors**.
 - [x] **Operations Console — Dynamic Header Notifications, Admin Logout & Operations Cleanup (`features/admin/components/OpsHeader.tsx`, `OpsSidebar.tsx`, `OpsDashboardView.tsx`, `OpsReportsView.tsx`)**:
   - **Dynamic Top Header Notifications**: Replaced hardcoded notifications list and badge with dynamic operational attention items fetched from `getAdminDashboardOverviewApi({ range: "today" })`. Displays active count badge, severity pills (critical/warning/info), deep-links to specific admin queues (`/ops/safety`, `/ops/disputes`, `/ops/finance`, `/ops/verification`, `/ops/support`), and an empty state when zero alerts exist.
   - **Top Header Admin Profile Dropdown**: User pill in top header now toggles an admin profile card displaying live admin name, email, quick links to Settings (`/ops/settings`) & Activity Logs (`/ops/activity-logs`), and a functional **Log out** button calling `useAuth().logout()`.

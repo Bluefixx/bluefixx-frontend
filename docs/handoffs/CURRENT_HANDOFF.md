@@ -1,10 +1,51 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-29 (Dynamic Notifications, Admin Logout & Dashboard Cleanup)*
+*Last updated: 2026-11-29 (Merged Live GPS Tracking PR & InDrive-Style Negotiation UX Enhancements)*
 
 ---
 
-## 0. Latest Session — Dynamic Operational Notifications Header, Admin Logout & Dashboard Cleanup
+## 0. Latest Session — Live GPS Tracking PR Merge & InDrive-Style Negotiation UX Enhancements
+
+### A. Live GPS Tracking PR Merge (`origin/feat-live-gps-tracking`)
+- **PR Merge**: Pulled and cleanly merged remote branch `feat-live-gps-tracking` into `main` with 0 conflicts.
+- **`BookingLiveTracker.tsx` (Live Location Tracker)**:
+  - Supports Google Maps JavaScript API (Satellite view + live traffic route polyline) when `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` is present.
+  - Automatically falls back to OpenStreetMap Leaflet when the key is omitted.
+  - Live GPS broadcasting via browser geolocation (`watchPosition`) and Socket.IO (`booking.location.updated`).
+  - Distance & live ETA calculation (Google Routes API / Haversine fallback).
+  - Artisan controls: `I'm On The Way` (transitions to `ON_THE_WAY`), `Mark as Arrived` (transitions to `ARRIVED`), and `Start Navigation ↗` (launches Google Maps navigation intent).
+  - Customer controls: `Share My Exact GPS` toggle vs. saved booking address.
+- **Mounted on Booking Views**:
+  - `JobProgressTrackerView.tsx` (Customer side): mounted right above the main 2-column layout. Added "Cancel Unfunded Addition" action for accepted-but-unfunded additions.
+  - `ArtisanActiveJobDetailView.tsx` (Artisan side): mounted in primary column above Job Details.
+- **Backend Sync Fixes & APIs**:
+  - `lib/api/bookings.ts`: `getBookingTrackingApi`, `updateBookingLocationApi`, `advanceBookingStatusApi`, `withdrawAdditionApi`, `cancelAdditionApi`.
+  - `SignupPage.tsx`: Password constraint aligned with backend (8–128 characters).
+  - Installed dependencies: `leaflet` and `@types/leaflet`.
+
+### B. InDrive-Style Live Price Negotiation UX Enhancements
+- **Upgraded `LiveNegotiationPanel.tsx`**:
+  - **Live Countdown Timer**: Clock-skew safe 30-minute expiry countdown (`expiresAt` synchronized with `serverTime`). Turns urgent (amber/rose) when < 5 minutes remain.
+  - **1-Tap Quick Counter Chips**:
+    - Customer chips: `-₦1,000`, `-₦2,000`, `-₦5,000`, `-10%`, plus an instant "Budget Target" chip if the job has a maximum budget.
+    - Artisan chips: `+₦1,000`, `+₦2,000`, `+₦5,000`, `+10%`.
+    - Clicking a chip fills the counter amount in 1 tap without mobile typing friction.
+  - **Budget Comparison Badge**: Real-time badge indicator (`WITHIN BUDGET`, `ABOVE BUDGET`, `BELOW BUDGET`).
+  - **Round Trajectory & History**: Collapsible negotiation history showing version-by-version price transitions and roles.
+  - **Decline Action**: Added dedicated decline option without closing the overall quote.
+- **Sticky / Prominent Mobile Placement (`messages/page.tsx`)**:
+  - Fixed mobile invisibility: previously trapped in Column 3 at the bottom of the page below all messages.
+  - Placed `LiveNegotiationPanel` (`variant="banner"`) as a **sticky banner right above the chat viewport** on both mobile and desktop.
+  - Pinned `LiveNegotiationPanel` above the scrolling chat container in `ArtisanMessagesView.tsx` as well.
+- **Quote Comparison Integration (`CompareQuotesView.tsx`)**:
+  - Added "Negotiate ⇄" quick button on individual quote cards and in the Quote Detail modal, deep-linking directly into `/messages?quoteId=...` for instant price negotiation without hunting through the inbox.
+
+### C. Verification
+- `npx tsc --noEmit` verified with **0 errors**.
+
+---
+
+## 0. Prior Session — Dynamic Operational Notifications Header, Admin Logout & Dashboard Cleanup
 
 ### A. Dynamic Operational Attention Alerts Header (`features/admin/components/OpsHeader.tsx`)
 - **Real-time Notifications Bell**: Replaced static dummy notifications (`Safety Incident #INC-4019`, `24 Workers Pending Verification`, `Failed Withdrawal ₦120k`) and hardcoded "4 Critical" badge with a live operational alerts engine powered by `getAdminDashboardOverviewApi({ range: "today" })`.

@@ -67,7 +67,7 @@ function BookingsPageContent() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [activeTab]);
 
   const [isSecuringActiveBooking, setIsSecuringActiveBooking] = useState(false);
   const [activeViewMode, setActiveViewMode] = useState<"tracker" | "list">("list");
@@ -199,9 +199,15 @@ function BookingsPageContent() {
                       </span>
                     </div>
                     <h3 className="font-heading font-bold text-base text-[#0F1115]">
-                      Service Booking
+                      {(booking as any).title || (booking as any).service?.name || "Service Booking"}
                     </h3>
+                    {(booking as any).quote?.description && (
+                      <p className="font-sans text-xs text-neutral-600 mt-1 line-clamp-2">
+                        {(booking as any).quote.description}
+                      </p>
+                    )}
                     <p className="font-sans text-xs text-neutral-500 mt-1">
+                      {(booking as any).quote?.address?.address ? `${(booking as any).quote.address.address} · ` : ""}
                       Visit: {booking.visitStart ? new Date(booking.visitStart).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "Scheduled"}
                     </p>
                   </div>
@@ -287,7 +293,7 @@ function BookingsPageContent() {
                       </span>
                     </div>
                     <h3 className="font-heading font-bold text-base text-[#0F1115]">
-                      Service Booking
+                      {(booking as any).title || (booking as any).service?.name || "Service Booking"}
                     </h3>
                     <p className="font-sans text-xs text-neutral-500 mt-1">
                       Completed {booking.completedAt ? new Date(booking.completedAt).toLocaleDateString("en-NG", { dateStyle: "medium" }) : "Recently"}

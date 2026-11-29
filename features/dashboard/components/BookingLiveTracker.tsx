@@ -103,6 +103,40 @@ function decodePolyline(encoded: string): Array<[number, number]> {
 
 const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || "";
 
+interface NavigationStep {
+  instruction: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  type: string;
+  modifier?: string;
+}
+
+function formatStepDistance(meters: number): string {
+  if (meters < 1000) return `${Math.max(1, Math.round(meters))} m`;
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+function formatOsrmStepInstruction(step: {
+  name?: string;
+  maneuver?: { type?: string; modifier?: string };
+}): string {
+  const type = step.maneuver?.type || "continue";
+  const modifier = step.maneuver?.modifier ? step.maneuver.modifier.replaceAll("_", " ") : "";
+  const road = step.name?.trim();
+  if (type === "arrive") return "Arrive at customer destination";
+  if (type === "depart") {
+    return road ? `Head ${modifier || "forward"} on ${road}` : `Head ${modifier || "forward"}`;
+  }
+  if (type === "roundabout" || type === "rotary") {
+    return road ? `Take the roundabout onto ${road}` : "Take the roundabout";
+  }
+  if (type === "turn" || type === "end of road" || type === "fork" || type === "new name") {
+    const action = modifier ? `Turn ${modifier}` : "Continue";
+    return road ? `${action} onto ${road}` : action;
+  }
+  return road ? `Continue onto ${road}` : "Continue straight";
+}
+
 export default function BookingLiveTracker({
   bookingId,
   role,
@@ -116,6 +150,12 @@ export default function BookingLiveTracker({
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [mapType, setMapType] = useState<"roadmap" | "hybrid">("roadmap");
   const [usingGoogleMaps, setUsingGoogleMaps] = useState<boolean>(Boolean(GOOGLE_MAPS_KEY));
+  const [navigating, setNavigating] = useState(false);
+  const [navSteps, setNavSteps] = useState<NavigationStep[]>([]);
+  const [showAllSteps, setShowAllSteps] = useState(false);
+  const [clientPolyline, setClientPolyline] = useState<string | null>(null);
+  const [clientRouteMeta, setClientRouteMeta] = useState<{ distanceKm: number; etaMinutes: number } | null>(null);
+  const lastNavOriginRef = useRef<{ lat: number; lng: number } | null>(null);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const autoStartedRef = useRef(false);
@@ -312,6 +352,79 @@ export default function BookingLiveTracker({
     }
   }, [mapType]);
 
+  // Fetch turn-by-turn navigation steps & road polyline whenever artisan & destination are available
+  useEffect(() => {
+    const art = snapshot?.artisan;
+    const dest = snapshot?.destination;
+    if (!art || !dest) return;
+    if (!navigating && snapshot?.encodedPolyline) return;
+
+    const prev = lastNavOriginRef.current;
+    if (
+      prev &&
+      Math.abs(prev.lat - art.latitude) < 0.0002 &&
+      Math.abs(prev.lng - art.longitude) < 0.0002 &&
+      (clientPolyline || navSteps.length > 0)
+    ) {
+      return;
+    }
+    lastNavOriginRef.current = { lat: art.latitude, lng: art.longitude };
+
+    let cancelled = false;
+    const url = `https://router.project-osrm.org/route/v1/driving/${art.longitude},${art.latitude};${dest.longitude},${dest.latitude}?overview=full&geometries=polyline&steps=true`;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: {
+        routes?: Array<{
+          distance?: number;
+          duration?: number;
+          geometry?: string;
+          legs?: Array<{
+            steps?: Array<{
+              distance?: number;
+              duration?: number;
+              name?: string;
+              maneuver?: { type?: string; modifier?: string };
+            }>;
+          }>;
+        }>;
+      } | null) => {
+        if (cancelled || !data?.routes?.[0]) return;
+        const route = data.routes[0];
+        if (route.geometry) setClientPolyline(route.geometry);
+        if (typeof route.distance === "number" && typeof route.duration === "number") {
+          setClientRouteMeta({
+            distanceKm: Math.round((route.distance / 1000) * 100) / 100,
+            etaMinutes: Math.max(1, Math.ceil(route.duration / 60)),
+          });
+        }
+        const steps = (route.legs?.[0]?.steps || []).map((s) => ({
+          instruction: formatOsrmStepInstruction(s),
+          distanceMeters: s.distance ?? 0,
+          durationSeconds: s.duration ?? 0,
+          type: s.maneuver?.type || "continue",
+          modifier: s.maneuver?.modifier,
+        }));
+        setNavSteps(steps);
+      })
+      .catch(() => {
+        // Keep straight-line fallback if OSRM is unreachable
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    snapshot?.artisan?.latitude,
+    snapshot?.artisan?.longitude,
+    snapshot?.destination?.latitude,
+    snapshot?.destination?.longitude,
+    snapshot?.encodedPolyline,
+    navigating,
+    clientPolyline,
+    navSteps.length,
+  ]);
+
   // Render Google Maps (primary) or Leaflet (fallback)
   useEffect(() => {
     let cancelled = false;
@@ -396,25 +509,45 @@ export default function BookingLiveTracker({
           gArtisanMarkerRef.current.setIcon(artIcon);
         }
 
-        const decoded = snapshot.encodedPolyline ? decodePolyline(snapshot.encodedPolyline) : [];
+        const activePolyline = snapshot.encodedPolyline || clientPolyline;
+        const decoded = activePolyline ? decodePolyline(activePolyline) : [];
         const path =
           decoded.length > 1
             ? decoded.map(([lat, lng]) => ({ lat, lng }))
             : [artPos, destPos];
 
+        const lineIcons = [
+          {
+            icon: {
+              path: google.maps.SymbolPath.FORWARD_CLOSED_ARROW,
+              scale: 3,
+              strokeColor: "#FFFFFF",
+              fillColor: "#FFFFFF",
+              fillOpacity: 1,
+            },
+            offset: "24px",
+            repeat: "64px",
+          },
+        ];
+
         if (!gRouteLineRef.current) {
           gRouteLineRef.current = new google.maps.Polyline({
             path,
             map,
-            strokeColor: "#001B40",
-            strokeOpacity: decoded.length > 1 ? 0.9 : 0.65,
-            strokeWeight: decoded.length > 1 ? 5 : 3,
+            strokeColor: "#DC2626",
+            strokeOpacity: 1,
+            strokeWeight: navigating ? 7 : 6,
+            icons: lineIcons,
+            zIndex: 10,
           });
         } else {
           gRouteLineRef.current.setPath(path);
           gRouteLineRef.current.setOptions({
-            strokeOpacity: decoded.length > 1 ? 0.9 : 0.65,
-            strokeWeight: decoded.length > 1 ? 5 : 3,
+            strokeColor: "#DC2626",
+            strokeOpacity: 1,
+            strokeWeight: navigating ? 7 : 6,
+            icons: lineIcons,
+            zIndex: 10,
           });
         }
 
@@ -494,7 +627,8 @@ export default function BookingLiveTracker({
           lArtisanMarkerRef.current.setLatLng([art.latitude, art.longitude]);
         }
 
-        const decoded = snapshot.encodedPolyline ? decodePolyline(snapshot.encodedPolyline) : [];
+        const activePolyline = snapshot.encodedPolyline || clientPolyline;
+        const decoded = activePolyline ? decodePolyline(activePolyline) : [];
         const latLngs: L.LatLngExpression[] =
           decoded.length > 1
             ? decoded
@@ -505,13 +639,19 @@ export default function BookingLiveTracker({
         if (!lRouteLineRef.current) {
           lRouteLineRef.current = leaflet
             .polyline(latLngs, {
-              color: "#001B40",
-              weight: decoded.length > 1 ? 4 : 3,
+              color: "#DC2626",
+              weight: navigating ? 7 : 6,
+              opacity: 0.95,
               dashArray: decoded.length > 1 ? undefined : "6 6",
             })
             .addTo(map);
         } else {
           lRouteLineRef.current.setLatLngs(latLngs);
+          lRouteLineRef.current.setStyle({
+            color: "#DC2626",
+            weight: navigating ? 7 : 6,
+            opacity: 0.95,
+          });
         }
         map.fitBounds(leaflet.latLngBounds(latLngs), { padding: [45, 45], maxZoom: 16 });
       } else {
@@ -533,7 +673,7 @@ export default function BookingLiveTracker({
     return () => {
       cancelled = true;
     };
-  }, [mapType, role, sendLocationPayload, snapshot, usingGoogleMaps]);
+  }, [mapType, role, sendLocationPayload, snapshot, usingGoogleMaps, clientPolyline, navigating]);
 
   useEffect(() => {
     return () => {
@@ -617,14 +757,33 @@ export default function BookingLiveTracker({
               ? "Share My Exact GPS"
               : "Start Live GPS"}
           </button>
+          {role === "artisan" && (
+            <button
+              type="button"
+              onClick={() => {
+                setNavigating((prev) => {
+                  const next = !prev;
+                  if (next) setSharingGps(true);
+                  return next;
+                });
+              }}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold shadow-xs cursor-pointer transition-colors ${
+                navigating
+                  ? "bg-red-600 hover:bg-red-700 text-white"
+                  : "bg-blue-600 hover:bg-blue-700 text-white"
+              }`}
+            >
+              {navigating ? "Stop Navigation" : "Start Navigation"}
+            </button>
+          )}
           {role === "artisan" && snapshot.navigationUrl && (
             <a
               href={snapshot.navigationUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white shadow-xs"
+              className="px-3 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs font-semibold text-neutral-700"
             >
-              Start Navigation ↗
+              Google Maps ↗
             </a>
           )}
         </div>
@@ -657,6 +816,58 @@ export default function BookingLiveTracker({
             >
               Mark as Arrived
             </button>
+          )}
+        </div>
+      )}
+
+      {navigating && role === "artisan" && (
+        <div className="rounded-2xl bg-[#001B40] text-white p-4 space-y-2.5 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] uppercase tracking-wide text-emerald-300 font-bold">
+                Turn-by-Turn Navigation Active
+              </div>
+              <div className="text-sm sm:text-base font-bold truncate mt-0.5">
+                {navSteps[0]?.instruction ||
+                  (snapshot.artisan
+                    ? "Follow the red route line to customer destination"
+                    : "Waiting for your GPS signal or click the map to set your start point...")}
+              </div>
+              {navSteps[0] && (
+                <div className="text-xs text-blue-200 mt-0.5">
+                  In {formatStepDistance(navSteps[0].distanceMeters)}
+                  {clientRouteMeta
+                    ? ` · ${clientRouteMeta.distanceKm} km total (~${clientRouteMeta.etaMinutes} min)`
+                    : snapshot.distanceKm !== null
+                    ? ` · ${snapshot.distanceKm} km total (~${snapshot.etaMinutes ?? 1} min)`
+                    : ""}
+                </div>
+              )}
+            </div>
+            {navSteps.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowAllSteps((v) => !v)}
+                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold shrink-0 cursor-pointer"
+              >
+                {showAllSteps ? "Hide steps" : `Steps (${navSteps.length})`}
+              </button>
+            )}
+          </div>
+
+          {showAllSteps && navSteps.length > 0 && (
+            <ol className="max-h-40 overflow-y-auto space-y-1.5 pt-2 border-t border-white/15 text-xs">
+              {navSteps.map((step, idx) => (
+                <li key={idx} className="flex items-center justify-between gap-3 text-blue-100">
+                  <span className="truncate">
+                    {idx + 1}. {step.instruction}
+                  </span>
+                  <span className="shrink-0 font-semibold text-white">
+                    {formatStepDistance(step.distanceMeters)}
+                  </span>
+                </li>
+              ))}
+            </ol>
           )}
         </div>
       )}

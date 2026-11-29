@@ -174,3 +174,14 @@ export async function cancelWithdrawalApi(
 ): Promise<{ message?: string }> {
   return apiClient.post(`/wallet/withdrawals/${id}/cancel`, { reason });
 }
+
+/**
+ * Actively verify a withdrawal transfer status against Paystack
+ */
+export async function verifyWithdrawalApi(id: string): Promise<{
+  id: string;
+  status: string;
+  reference: string;
+}> {
+  return apiClient.post(`/wallet/withdrawals/${id}/verify`, {});
+}

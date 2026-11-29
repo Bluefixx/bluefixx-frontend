@@ -94,7 +94,7 @@ function mapRequestToJobDetail(
   item: ArtisanRequestsResponse["items"][number]
 ): JobDetailData {
   const createdLabel = formatShortDate(item.createdAt);
-  const budgetLabel = item.budget ? formatNaira(item.budget) : "Quote requested";
+  const budgetLabel = item.budget ? formatNaira(item.budget, true) : "Quote requested";
   const locationLabel = item.area || "Nearby";
   const isEmergency = item.status?.toUpperCase() === "EMERGENCY";
 
@@ -127,17 +127,21 @@ function mapRequestToJobDetail(
 function mapBookingToActiveCard(booking: ArtisanBookingDetail): ActiveJobCardItem {
   const customerName = booking.customer?.fullName || "Customer";
   const addressParts = [booking.address?.street, booking.address?.city].filter(Boolean);
+  const locationLabel =
+    booking.quote?.address?.address ||
+    (addressParts.length > 0 ? addressParts.join(", ") : "Confirmed location");
   const scheduleDate = formatShortDate(booking.visitStart);
 
   return {
     id: booking.id,
-    title: booking.jobTitle || "Booked job",
+    title: booking.title || booking.jobTitle || booking.service?.name || "Booked job",
     customerName,
     badge: formatBookingStageLabel(booking.status),
-    description: booking.jobDescription || booking.notes || "Active service booking.",
-    distance: addressParts.length > 0 ? addressParts.join(", ") : "Confirmed location",
+    description:
+      booking.quote?.description || booking.jobDescription || booking.notes || "Active service booking.",
+    distance: locationLabel,
     schedule: `Visit: ${scheduleDate}`,
-    budget: formatNaira(booking.base),
+    budget: formatNaira(booking.base, true),
   };
 }
 
@@ -191,7 +195,7 @@ export function ArtisanJobsListView({
                 date: formatShortDate(item.createdAt),
                 tag: item.serviceName || "Request",
                 badge: "Declined",
-                payout: item.budget ? formatNaira(item.budget) : "—",
+                payout: item.budget ? formatNaira(item.budget, true) : "—",
               }))
             );
           })
@@ -231,10 +235,10 @@ export function ArtisanJobsListView({
             setCompletedJobsData(
               bookingList.map((booking) => ({
                 id: booking.id,
-                title: booking.jobTitle || "Completed job",
+                title: booking.title || booking.jobTitle || booking.service?.name || "Completed job",
                 customerName: booking.customer?.fullName || "Customer",
                 date: formatShortDate(booking.completedAt || booking.visitEnd || booking.visitStart),
-                payout: `${formatNaira(booking.base)}${booking.released ? " · paid out" : ""}`,
+                payout: `${formatNaira(booking.base, true)}${booking.released ? " · paid out" : ""}`,
                 reviewPending: eligibleIds.has(booking.id),
               }))
             );

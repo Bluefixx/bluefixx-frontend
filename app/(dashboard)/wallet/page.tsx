@@ -4,7 +4,13 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { useAuth } from "@/lib/stores/auth-store";
-import { getWalletApi, getWalletTransactionsApi, verifyPaymentApi } from "@/lib/api/wallet";
+import {
+  getWalletApi,
+  getWalletTransactionsApi,
+  getWithdrawalsApi,
+  verifyPaymentApi,
+  verifyWithdrawalApi,
+} from "@/lib/api/wallet";
 import { FundWalletView } from "@/features/dashboard/components/FundWalletView";
 import { WithdrawWalletView } from "@/features/dashboard/components/WithdrawWalletView";
 
@@ -65,6 +71,18 @@ export default function WalletPage() {
         }
       } catch (err) {
         console.debug("Wallet API unavailable:", err);
+      }
+
+      try {
+        const withdrawals = await getWithdrawalsApi({ limit: 10 });
+        const pendingWithdrawals = Array.isArray(withdrawals)
+          ? withdrawals.filter((w) => ["PROCESSING", "OTP"].includes(w.status))
+          : [];
+        if (pendingWithdrawals.length > 0) {
+          await Promise.allSettled(pendingWithdrawals.map((w) => verifyWithdrawalApi(w.id)));
+        }
+      } catch (err) {
+        console.debug("Withdrawal verification check skipped:", err);
       }
 
       try {

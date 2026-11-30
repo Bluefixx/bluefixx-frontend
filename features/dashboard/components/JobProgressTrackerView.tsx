@@ -11,6 +11,7 @@ import {
   confirmBookingApi,
 } from "@/lib/api/bookings";
 import { createSupportCaseApi } from "@/lib/api/support";
+import { getMediaUrlApi } from "@/lib/api/media";
 import { BookingDetail } from "@/types/customer";
 import { koboToNaira } from "@/lib/utils/currency";
 import BookingLiveTracker from "./BookingLiveTracker";
@@ -43,13 +44,29 @@ export default function JobProgressTrackerView({
 }: JobProgressTrackerViewProps) {
   const router = useRouter();
   const [booking, setBooking] = useState<BookingDetail | null>(null);
+  const [completionPhotoUrls, setCompletionPhotoUrls] = useState<string[]>([]);
   const [pendingAdditionId, setPendingAdditionId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const resolvedTitle =
+    (booking as any)?.title ||
     (booking as any)?.job?.title ||
+    (booking as any)?.service?.name ||
     (booking?.offer as any)?.scope ||
     "Service Booking";
+  const resolvedDescription =
+    (booking as any)?.quote?.description ||
+    (booking as any)?.job?.description ||
+    (booking?.offer as any)?.scope ||
+    booking?.notes ||
+    "Active service booking.";
+  const resolvedServiceName = (booking as any)?.service?.name || resolvedTitle;
+  const resolvedAddress =
+    (booking as any)?.quote?.address?.address || "Confirmed location";
+  const resolvedInstructions = (booking as any)?.quote?.address?.instructions || "";
+  const resolvedBookingRef = booking?.id
+    ? `BF-${booking.id.slice(0, 6).toUpperCase()}`
+    : "Secured";
   const resolvedArtisanName =
     booking?.artisan?.fullName ||
     booking?.artisan?.businessName ||
@@ -81,6 +98,16 @@ export default function JobProgressTrackerView({
     try {
       const detail = await getBookingByIdApi(jobId);
       setBooking(detail);
+      const mediaIds = (detail as BookingDetail & { completionMediaIds?: string[] }).completionMediaIds;
+      if (Array.isArray(mediaIds) && mediaIds.length > 0) {
+        const resolved = await Promise.allSettled(mediaIds.map((id) => getMediaUrlApi(id)));
+        const urls = resolved
+          .filter((r): r is PromiseFulfilledResult<{ url: string }> => r.status === "fulfilled" && Boolean(r.value?.url))
+          .map((r) => r.value.url);
+        setCompletionPhotoUrls(urls);
+      } else {
+        setCompletionPhotoUrls([]);
+      }
       setCurrentStage(mapStatusToStage(detail.status, detail.funded, detail.released));
       const detailWithAdditions = detail as BookingDetail & {
         additions?: Array<{ id: string; status: string }>;
@@ -133,7 +160,7 @@ export default function JobProgressTrackerView({
     { id: "job_posted", title: "Job posted", actor: "Customer", time: "Aug 22 · 8:32 AM" },
     { id: "receiving_quotes", title: "Receiving quotes", actor: "Marketplace" },
     { id: "quote_accepted", title: "Quote accepted", actor: "Customer" },
-    { id: "payment_secured", title: "Payment secured", actor: "Bluefixx Escrow · TXN-639890" },
+    { id: "payment_secured", title: "Payment secured", actor: `Bluefixx Escrow · ${resolvedBookingRef}` },
     { id: "scheduled", title: "Job scheduled", actor: "Both parties", time: "Tomorrow · 9:00 AM" },
     { id: "artisan_arrived", title: "Artisan arrived", actor: "Artisan" },
     { id: "work_in_progress", title: "Work in progress", actor: "Artisan" },
@@ -246,7 +273,7 @@ export default function JobProgressTrackerView({
             Is your job complete?
           </h1>
           <p className="font-sans text-xs text-neutral-400 mt-0.5">
-            Bathroom Plumbing Repair
+            {resolvedTitle}
           </p>
         </div>
 
@@ -259,8 +286,8 @@ export default function JobProgressTrackerView({
           </svg>
           <p className="font-sans text-xs sm:text-sm text-amber-900 leading-relaxed">
             Confirming completion releases the secured payment of{" "}
-            <span className="font-bold">₦120,000</span> to{" "}
-            <span className="font-bold">Emeka Okafor</span>. Only confirm once you are satisfied with the work.
+            <span className="font-bold">{resolvedAmount}</span> to{" "}
+            <span className="font-bold">{resolvedArtisanName}</span>. Only confirm once you are satisfied with the work.
           </p>
         </div>
 
@@ -270,57 +297,51 @@ export default function JobProgressTrackerView({
           <div className="lg:col-span-8 space-y-6">
             <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/80 shadow-2xs space-y-4">
               <h2 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
-                Completion photos from Emeka
+                Completion photos from {resolvedArtisanName}
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
-                {/* Photo 1 */}
-                <div className="space-y-2">
-                  <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200 group">
-                    <img
-                      src="https://images.unsplash.com/photo-1507652313519-d4e9174996dd?auto=format&fit=crop&w=800&q=80"
-                      alt="Replaced under-sink trap and copper valve"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                    <span className="absolute bottom-2.5 left-2.5 bg-black/60 backdrop-blur-xs text-white text-[11px] px-2.5 py-1 rounded-lg">
-                      New copper joints & trap
-                    </span>
-                  </div>
-                  <p className="font-sans text-xs text-neutral-500">
-                    Joint underneath basin re-piped and sealed
-                  </p>
+              {completionPhotoUrls.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                  {completionPhotoUrls.map((url, idx) => (
+                    <div key={idx} className="space-y-2">
+                      <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200 group">
+                        <img
+                          src={url}
+                          alt={`Completion proof ${idx + 1}`}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <span className="absolute bottom-2.5 left-2.5 bg-black/60 backdrop-blur-xs text-white text-[11px] px-2.5 py-1 rounded-lg">
+                          Proof photo {idx + 1}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                {/* Photo 2 */}
-                <div className="space-y-2">
-                  <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200 group">
-                    <img
-                      src="https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80"
-                      alt="Clean bathroom basin with dry wall surface"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                    <span className="absolute bottom-2.5 left-2.5 bg-black/60 backdrop-blur-xs text-white text-[11px] px-2.5 py-1 rounded-lg">
-                      Clean & dry area
-                    </span>
-                  </div>
-                  <p className="font-sans text-xs text-neutral-500">
-                    Basin re-mounted with water pressure tested
-                  </p>
-                </div>
-              </div>
+              ) : (
+                <p className="font-sans text-xs text-neutral-500 pt-1">
+                  No completion photos were attached.
+                </p>
+              )}
 
               {/* Artisan Note */}
               <div className="pt-4 border-t border-neutral-100">
                 <div className="bg-neutral-50 rounded-2xl p-4 flex items-start gap-3">
                   <div className="w-8 h-8 rounded-full bg-[#001B40] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                    EO
+                    {resolvedArtisanName
+                      .split(" ")
+                      .map((n) => n[0])
+                      .join("")
+                      .slice(0, 2)
+                      .toUpperCase()}
                   </div>
                   <div>
                     <span className="font-sans font-bold text-xs text-neutral-900 block">
-                      Emeka Okafor (Plumber)
+                      {resolvedArtisanName}
                     </span>
                     <p className="font-sans text-xs text-neutral-600 mt-1 leading-relaxed">
-                      &quot;Completed full diagnosis, replaced corroded coupling behind the basin, applied thread sealant, and pressure tested for 30 minutes. All dry and full pressure restored.&quot;
+                      {booking?.notes?.trim()
+                        ? booking.notes
+                        : "Work marked as completed. Please review and confirm to release payment."}
                     </p>
                   </div>
                 </div>
@@ -420,7 +441,7 @@ export default function JobProgressTrackerView({
                   Release payment?
                 </h3>
                 <p className="font-sans text-xs sm:text-sm text-neutral-600 leading-relaxed">
-                  ₦120,000 will be paid to <span className="font-semibold text-neutral-900">Emeka Okafor</span> immediately.
+                  {resolvedAmount} will be paid to <span className="font-semibold text-neutral-900">{resolvedArtisanName}</span> immediately.
                 </p>
               </div>
 
@@ -550,10 +571,10 @@ export default function JobProgressTrackerView({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="font-heading font-bold text-2xl sm:text-3xl text-[#0F1115] tracking-tight">
-              Bathroom Plumbing Repair
+              {resolvedTitle}
             </h1>
             <p className="font-sans text-xs text-neutral-400 mt-0.5">
-              {jobId} · Updated today · 9:39
+              {jobId} · {booking?.updatedAt ? `Updated ${new Date(booking.updatedAt).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}` : "Active"}
             </p>
           </div>
 
@@ -802,7 +823,7 @@ export default function JobProgressTrackerView({
             </h3>
 
             <p className="font-sans text-xs sm:text-sm text-neutral-700 leading-relaxed">
-              The pipe joint behind the bathroom basin has been dripping for three days and the wall is now damp. The shower pressure has also dropped. I need it diagnosed and repaired properly, not patched.
+              {resolvedDescription}
             </p>
 
             {/* Key-Value Specs */}
@@ -810,100 +831,81 @@ export default function JobProgressTrackerView({
               <div className="flex justify-between items-center pb-2">
                 <span className="text-neutral-400">Service</span>
                 <span className="font-medium text-neutral-900">
-                  Plumbing → Leak repair
+                  {resolvedServiceName}
                 </span>
               </div>
               <div className="flex justify-between items-center py-2">
                 <span className="text-neutral-400">Location</span>
                 <span className="font-medium text-neutral-900 text-right">
-                  14 Ogui Road, Independence Layout, Enugu
+                  {resolvedAddress}
                 </span>
               </div>
               <div className="flex justify-between items-center py-2">
                 <span className="text-neutral-400">Date</span>
                 <span className="font-medium text-neutral-900">
-                  Tomorrow · Sat 23 Aug
+                  {booking?.visitStart
+                    ? new Date(booking.visitStart).toLocaleDateString("en-NG", {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : "Scheduled"}
                 </span>
               </div>
               <div className="flex justify-between items-center py-2">
                 <span className="text-neutral-400">Time</span>
                 <span className="font-medium text-neutral-900">
-                  Morning · 8am – 12pm
+                  {booking?.visitStart && booking?.visitEnd
+                    ? `${new Date(booking.visitStart).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })} – ${new Date(booking.visitEnd).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : "Scheduled"}
                 </span>
               </div>
               <div className="flex justify-between items-center py-2">
-                <span className="text-neutral-400">Budget</span>
+                <span className="text-neutral-400">Agreed Amount</span>
                 <span className="font-medium text-neutral-900">
-                  ₦100,000+
+                  {resolvedAmount}
                 </span>
               </div>
               <div className="flex justify-between items-center pt-2">
                 <span className="text-neutral-400">Urgency</span>
                 <span className="font-medium text-neutral-900">
-                  Soon
+                  {(booking as any)?.quote?.urgency
+                    ? String((booking as any).quote.urgency).replaceAll("_", " ")
+                    : "Standard"}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* 3. Photos Card */}
-          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/80 shadow-2xs space-y-4">
-            <h3 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
-              Photos
-            </h3>
+          {/* 3. Photos Card (only shown when real completion photos exist) */}
+          {completionPhotoUrls.length > 0 && (
+            <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/80 shadow-2xs space-y-4">
+              <h3 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
+                Completion photos
+              </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              {/* Photo 1 */}
-              <div className="space-y-1.5">
-                <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200">
-                  <img
-                    src="https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=600&q=80"
-                    alt="Damp patch near the basin"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <p className="font-sans text-xs text-neutral-500">
-                  Damp patch near the basin
-                </p>
-              </div>
-
-              {/* Photo 2 */}
-              <div className="space-y-1.5">
-                <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200">
-                  <img
-                    src="https://images.unsplash.com/photo-1507652313519-d4e9174996dd?auto=format&fit=crop&w=600&q=80"
-                    alt="Pipe joint underneath"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <p className="font-sans text-xs text-neutral-500">
-                  Pipe joint underneath
-                </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                {completionPhotoUrls.map((url, idx) => (
+                  <div key={idx} className="space-y-1.5">
+                    <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-neutral-100 border border-neutral-200">
+                      <img
+                        src={url}
+                        alt={`Completion proof ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
-
-          {/* 4. Additional Information Card */}
-          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/80 shadow-2xs space-y-4">
-            <h3 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
-              Additional information
-            </h3>
-
-            <div className="space-y-3 text-xs sm:text-sm divide-y divide-neutral-100">
-              <div className="flex justify-between items-center pb-2">
-                <span className="text-neutral-600">Is water currently leaking?</span>
-                <span className="font-semibold text-neutral-900">Yes</span>
-              </div>
-              <div className="flex justify-between items-center py-2">
-                <span className="text-neutral-600">Is the affected area accessible?</span>
-                <span className="font-semibold text-neutral-900">Yes</span>
-              </div>
-              <div className="flex justify-between items-center pt-2">
-                <span className="text-neutral-600">Is there running water supply?</span>
-                <span className="font-semibold text-neutral-900">Yes</span>
-              </div>
-            </div>
-          </div>
+          )}
 
           {/* 5. Work Updates Card */}
           <div className="bg-white rounded-3xl p-6 sm:p-7 border border-neutral-200/80 shadow-2xs space-y-4">
@@ -917,10 +919,10 @@ export default function JobProgressTrackerView({
                   <span className="w-2 h-2 rounded-full bg-emerald-600 mt-1.5 shrink-0" />
                   <div>
                     <span className="font-sans font-bold text-xs text-emerald-900">
-                      Work completed by Emeka Okafor
+                      Work completed by {resolvedArtisanName}
                     </span>
                     <p className="font-sans text-xs text-emerald-800 mt-1">
-                      New copper joints installed, sealed, and verified leak-free. Completion photos uploaded.
+                      {booking?.notes?.trim() || "Completion submitted. Review and confirm to release payment."}
                     </p>
                   </div>
                 </div>
@@ -1068,11 +1070,13 @@ export default function JobProgressTrackerView({
 
             <div>
               <p className="font-sans font-semibold text-xs sm:text-sm text-neutral-900">
-                14 Ogui Road, Independence Layout, Enugu
+                {resolvedAddress}
               </p>
-              <p className="font-sans text-[11px] text-neutral-400 mt-0.5">
-                205 SQM
-              </p>
+              {resolvedInstructions && (
+                <p className="font-sans text-[11px] text-neutral-400 mt-0.5">
+                  {resolvedInstructions}
+                </p>
+              )}
             </div>
           </div>
 

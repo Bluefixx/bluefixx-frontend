@@ -213,6 +213,9 @@ export interface Booking {
 }
 
 export interface BookingDetail extends Booking {
+  notes?: string;
+  completionMediaIds?: string[];
+  updatedAt?: string;
   quote?: QuoteResponse;
   offer?: QuoteOffer;
   artisan?: {

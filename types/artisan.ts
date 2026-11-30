@@ -493,6 +493,22 @@ export interface ArtisanBookingDetail {
   title?: string;
   jobTitle?: string;
   trade?: string;
+  service?: {
+    id?: string;
+    name?: string;
+    description?: string;
+  };
+  quote?: {
+    description?: string;
+    urgency?: string;
+    address?: {
+      label?: string;
+      address?: string;
+      latitude?: number;
+      longitude?: number;
+      instructions?: string;
+    };
+  };
   scheduledFor?: string;
   customerName?: string;
   jobDescription?: string;

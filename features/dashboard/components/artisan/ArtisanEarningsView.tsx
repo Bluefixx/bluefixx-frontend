@@ -2,9 +2,9 @@
 
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
-import { getArtisanEarningsApi } from "@/lib/api/artisan";
+import { getArtisanEarningsApi, getArtisanReferralsSummaryApi } from "@/lib/api/artisan";
 import { formatNaira } from "@/lib/utils/currency";
-import { ArtisanEarnings } from "@/types/artisan";
+import { ArtisanEarnings, ReferralSummary } from "@/types/artisan";
 
 interface ArtisanEarningsViewProps {
   onWithdrawToBank: () => void;
@@ -21,14 +21,20 @@ export function ArtisanEarningsView({
 }: ArtisanEarningsViewProps) {
   const [hasEarnings, setHasEarnings] = useState(initialHasEarnings);
   const [earningsData, setEarningsData] = useState<ArtisanEarnings | null>(null);
+  const [referralSummary, setReferralSummary] = useState<ReferralSummary | null>(null);
   const [isLoadingEarnings, setIsLoadingEarnings] = useState(false);
 
   useEffect(() => {
     let mounted = true;
     setIsLoadingEarnings(true);
-    getArtisanEarningsApi()
-      .then((res) => {
-        if (!mounted || !res) return;
+    Promise.all([
+      getArtisanEarningsApi(),
+      getArtisanReferralsSummaryApi().catch(() => null),
+    ])
+      .then(([res, refRes]) => {
+        if (!mounted) return;
+        if (refRes) setReferralSummary(refRes);
+        if (!res) return;
         setEarningsData(res);
         const total =
           parseFloat(res.available || "0") +
@@ -212,17 +218,21 @@ export function ArtisanEarningsView({
             <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-100 space-y-1">
               <span className="text-[11px] text-neutral-400 font-medium">This month</span>
               <p className="font-heading font-extrabold text-lg sm:text-xl text-[#001B40]">
-                ₦320,000
+                {formatNaira(earningsData?.monthlyEarnings ?? "0", true)}
               </p>
-              <p className="text-[11px] text-neutral-500">3 jobs completed</p>
+              <p className="text-[11px] text-neutral-500">
+                {transactions.length} {transactions.length === 1 ? "payout" : "payouts"}
+              </p>
             </div>
 
             <div className="p-4 rounded-2xl bg-amber-50/60 border border-amber-200/60 space-y-1">
               <span className="text-[11px] text-amber-700 font-medium">BlueFixx Rewards</span>
               <p className="font-heading font-extrabold text-lg sm:text-xl text-amber-900">
-                ₦1,240
+                {formatNaira(referralSummary?.earnedTotal ?? "0", true)}
               </p>
-              <p className="text-[11px] text-amber-700">Milestone 4 of 5</p>
+              <p className="text-[11px] text-amber-700">
+                {referralSummary?.qualifiedCount ?? 0} qualified referrals
+              </p>
             </div>
           </div>
         </div>
@@ -233,7 +243,12 @@ export function ArtisanEarningsView({
             <h2 className="font-heading font-extrabold text-base sm:text-lg text-[#0F1115]">
               This week
             </h2>
-            <span className="text-xs text-neutral-400 font-medium">Thursday: ₦38,000</span>
+            <span className="text-xs text-neutral-400 font-medium">
+              {(() => {
+                const top = weeklyData.find((b) => b.isHighest);
+                return top ? `${top.day}: ${top.amount}` : "No payouts this week";
+              })()}
+            </span>
           </div>
 
           {/* Bar Chart Container */}

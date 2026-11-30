@@ -12,6 +12,7 @@ import { useAuth, RegistrationStep } from "@/lib/stores/auth-store";
 import { registerApi, verifyPhoneApi, resendOtpApi, selectRoleApi } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import { toE164 } from "@/lib/utils/phone";
+import { getCurrentAddressFromGps } from "@/lib/geolocation";
 import { OtpChannel } from "@/types/auth";
 
 export default function SignupPage() {
@@ -456,24 +457,19 @@ export default function SignupPage() {
   }, [setRegistrationStep]);
 
   // ── Step 5 Handlers: Location ─────────────────────────────────
-  const handleUseCurrentLocation = useCallback(() => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        () => {
-          setSelectedState("Enugu");
-          setSelectedCity("Independence Layout");
-          setStreetAddress("14 Ziks Avenue");
-          toast.success("Location detected: Enugu, Independence Layout");
-        },
-        () => {
-          setSelectedState("Enugu");
-          setSelectedCity("Independence Layout");
-          toast("Set default area to Enugu", { icon: "📍" });
-        }
+  const handleUseCurrentLocation = useCallback(async () => {
+    try {
+      const loc = await getCurrentAddressFromGps();
+      if (loc.state) setSelectedState(loc.state);
+      if (loc.city) setSelectedCity(loc.city);
+      if (loc.streetAddress) setStreetAddress(loc.streetAddress);
+      toast.success(
+        loc.city || loc.state
+          ? `Location detected: ${[loc.city, loc.state].filter(Boolean).join(", ")}`
+          : "Current location detected!"
       );
-    } else {
-      setSelectedState("Enugu");
-      setSelectedCity("Independence Layout");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not detect current location.");
     }
   }, []);
 

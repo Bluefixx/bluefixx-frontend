@@ -13,6 +13,7 @@ import {
   submitCustomerReviewApi,
 } from "@/lib/api/artisan";
 import { uploadMediaFile } from "@/lib/api/media";
+import { advanceBookingStatusApi } from "@/lib/api/bookings";
 import { ArtisanBookingDetail } from "@/types/artisan";
 import { generateIdempotencyKey } from "@/lib/utils/idempotency";
 import { formatNaira, koboToNaira, nairaToKobo } from "@/lib/utils/currency";
@@ -163,7 +164,7 @@ export function ArtisanActiveJobDetailView({
     if (!file) return;
     setIsUploadingUpdatePhoto(true);
     try {
-      const uploaded = await uploadMediaFile(file, "EVIDENCE");
+      const uploaded = await uploadMediaFile(file, "COMPLETION");
       setUploadedUpdateMedia({ mediaId: uploaded.id, url: uploaded.url || "" });
       toast.success("Work photo uploaded");
     } catch (err: unknown) {
@@ -180,7 +181,7 @@ export function ArtisanActiveJobDetailView({
     if (!file) return;
     setIsUploadingCompletionPhoto(true);
     try {
-      const uploaded = await uploadMediaFile(file, "EVIDENCE");
+      const uploaded = await uploadMediaFile(file, "COMPLETION");
       setCompletionPhotos((prev) => [
         ...prev,
         { mediaId: uploaded.id, url: uploaded.url || "" },
@@ -244,7 +245,7 @@ export function ArtisanActiveJobDetailView({
   const isAdditionalCostReady = extraReason.trim().length > 0 && additionalTotal > 0;
 
   const customerName = booking?.customer?.fullName || "Customer";
-  const jobTitle = booking?.jobTitle || "Active Job";
+  const jobTitle = booking?.title || booking?.jobTitle || booking?.service?.name || "Active Job";
   const bookingCode = resolvedBookingId ? `BF-${resolvedBookingId.slice(0, 6).toUpperCase()}` : "BF-BOOKING";
   const netPayoutAmount = booking
     ? Math.max(0, koboToNaira(booking.base) - koboToNaira(booking.fee))
@@ -286,6 +287,21 @@ export function ArtisanActiveJobDetailView({
     if (!resolvedBookingId || !isCompletionReady) return;
     setIsSubmittingCompletion(true);
     try {
+      const latestBooking = await getArtisanBookingByIdApi(resolvedBookingId).catch(() => booking);
+      let currentStatus = latestBooking?.status || booking?.status;
+      if (currentStatus === "ACCEPTED") {
+        await advanceBookingStatusApi(resolvedBookingId, "ON_THE_WAY");
+        currentStatus = "ON_THE_WAY";
+      }
+      if (currentStatus === "ON_THE_WAY") {
+        await advanceBookingStatusApi(resolvedBookingId, "ARRIVED");
+        currentStatus = "ARRIVED";
+      }
+      if (currentStatus === "ARRIVED") {
+        await advanceBookingStatusApi(resolvedBookingId, "IN_PROGRESS");
+        currentStatus = "IN_PROGRESS";
+      }
+
       await submitBookingCompletionApi(resolvedBookingId, {
         mediaIds: completionPhotos.map((p) => p.mediaId),
         checklist: {
@@ -396,7 +412,7 @@ export function ArtisanActiveJobDetailView({
             </svg>
           </div>
           <p className="text-xs sm:text-sm text-[#001B40] leading-relaxed">
-            The customer&apos;s payment of {booking ? formatNaira(booking.base) : "₦0"} is secured in escrow. You receive {formatNaira(nairaToKobo(netPayoutAmount))} after platform fees, once they confirm completion.
+            The customer&apos;s payment of {booking ? formatNaira(booking.base, true) : "₦0"} is secured in escrow. You receive {formatNaira(netPayoutAmount)} after platform fees, once they confirm completion.
           </p>
         </div>
       )}
@@ -442,7 +458,7 @@ export function ArtisanActiveJobDetailView({
                 Job completed · payment released
               </h3>
               <p className="text-xs text-emerald-800/90 mt-0.5 leading-relaxed">
-                {customerName} confirmed the work. {formatNaira(nairaToKobo(netPayoutAmount))} is now in your withdrawable balance.
+                {customerName} confirmed the work. {formatNaira(netPayoutAmount)} is now in your withdrawable balance.
               </p>
             </div>
           </div>
@@ -477,29 +493,62 @@ export function ArtisanActiveJobDetailView({
               Job details
             </h2>
             <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
-              {booking?.jobDescription || booking?.notes || "Active service booking details."}
+              {booking?.quote?.description ||
+                booking?.jobDescription ||
+                booking?.notes ||
+                "Active service booking details."}
             </p>
 
             <div className="divide-y divide-neutral-100 text-xs sm:text-sm pt-2">
               <div className="py-3 flex items-center justify-between">
                 <span className="text-neutral-400 font-medium">Service</span>
-                <span className="font-semibold text-neutral-900">Generator Repair — Will not start</span>
+                <span className="font-semibold text-neutral-900">
+                  {booking?.service?.name || booking?.title || "Service"}
+                  {booking?.title && booking?.service?.name && booking.title !== booking.service.name
+                    ? ` — ${booking.title}`
+                    : ""}
+                </span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-neutral-400 font-medium">Date</span>
-                <span className="font-semibold text-neutral-900">Today · Fri 22 Aug</span>
+                <span className="font-semibold text-neutral-900">
+                  {booking?.visitStart
+                    ? new Date(booking.visitStart).toLocaleDateString("en-NG", {
+                        weekday: "short",
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })
+                    : "Scheduled"}
+                </span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-neutral-400 font-medium">Time</span>
-                <span className="font-semibold text-neutral-900">Afternoon · 12pm – 4pm</span>
+                <span className="font-semibold text-neutral-900">
+                  {booking?.visitStart && booking?.visitEnd
+                    ? `${new Date(booking.visitStart).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })} – ${new Date(booking.visitEnd).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : "Scheduled"}
+                </span>
               </div>
               <div className="py-3 flex items-center justify-between">
-                <span className="text-neutral-400 font-medium">Budget</span>
-                <span className="font-semibold text-neutral-900">₦55,000–₦75,000</span>
+                <span className="text-neutral-400 font-medium">Agreed Amount</span>
+                <span className="font-semibold text-neutral-900">
+                  {booking ? formatNaira(booking.base, true) : "—"}
+                </span>
               </div>
               <div className="py-3 flex items-center justify-between">
                 <span className="text-neutral-400 font-medium">Urgency</span>
-                <span className="font-bold text-red-600">Urgent</span>
+                <span className="font-bold text-neutral-900">
+                  {booking?.quote?.urgency
+                    ? booking.quote.urgency.replaceAll("_", " ")
+                    : "Standard"}
+                </span>
               </div>
             </div>
           </div>
@@ -811,6 +860,7 @@ export function ArtisanActiveJobDetailView({
                           src={photo.url}
                           alt={`Proof ${idx + 1}`}
                           fill
+                          unoptimized
                           className="object-cover"
                         />
                       </div>
@@ -889,18 +939,27 @@ export function ArtisanActiveJobDetailView({
                   </span>
                 </div>
 
-                {/* Map snippet */}
+                {/* Location snippet */}
                 <div className="p-3.5 rounded-2xl bg-neutral-50 border border-neutral-100 space-y-2">
                   <div className="flex items-center gap-2 text-xs text-neutral-500">
                     <svg className="w-3.5 h-3.5 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
                       <circle cx="12" cy="10" r="3" />
                     </svg>
-                    <span>approx. 2.4 km away</span>
+                    <span>{booking?.quote?.address?.label || "Job location"}</span>
                   </div>
                   <p className="text-[11px] text-neutral-700 font-medium leading-tight">
-                    14 Ogui Road, Independence Layout, Enugu
+                    {booking?.quote?.address?.address ||
+                      [booking?.address?.street, booking?.address?.city, booking?.address?.state]
+                        .filter(Boolean)
+                        .join(", ") ||
+                      "Confirmed location"}
                   </p>
+                  {booking?.quote?.address?.instructions && (
+                    <p className="text-[11px] text-neutral-500">
+                      {booking.quote.address.instructions}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -911,44 +970,58 @@ export function ArtisanActiveJobDetailView({
                 </h3>
 
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between text-neutral-600">
-                    <span>Labour</span>
-                    <span className="font-bold text-[#0F1115]">₦35,000</span>
-                  </div>
-                  <div className="flex items-center justify-between text-neutral-600">
-                    <span>Materials</span>
-                    <span className="font-bold text-[#0F1115]">₦25,000</span>
-                  </div>
+                  {Array.isArray(booking?.materials) && booking.materials.length > 0 && (
+                    <div className="flex items-center justify-between text-neutral-600">
+                      <span>Materials ({booking.materials.length})</span>
+                      <span className="font-bold text-[#0F1115]">
+                        {formatNaira(
+                          booking.materials.reduce((sum, m) => sum + Number(m.amount || 0), 0),
+                          true
+                        )}
+                      </span>
+                    </div>
+                  )}
                   <div className="pt-2 border-t border-neutral-100 flex items-center justify-between font-bold text-sm">
                     <span className="text-[#001B40]">Job total</span>
-                    <span className="text-[#001B40]">₦60,000</span>
+                    <span className="text-[#001B40]">
+                      {booking ? formatNaira(booking.base, true) : "₦0"}
+                    </span>
                   </div>
 
-                  {/* Complete Breakdown (Screenshot 2) */}
                   {lifecycleState === "completed_released" ? (
                     <>
                       <div className="flex items-center justify-between text-neutral-500 pt-1">
-                        <span>Transaction</span>
-                        <span className="font-medium text-neutral-800">TXN-80410</span>
+                        <span>Booking</span>
+                        <span className="font-medium text-neutral-800">{bookingCode}</span>
                       </div>
                       <div className="flex items-center justify-between text-neutral-500">
-                        <span>Service fee (7%)</span>
-                        <span className="font-medium text-red-500">-₦4,200</span>
-                      </div>
-                      <div className="flex items-center justify-between text-neutral-500">
-                        <span>Job insurance (1%)</span>
-                        <span className="font-medium text-red-500">-₦600</span>
+                        <span>Platform fee</span>
+                        <span className="font-medium text-red-500">
+                          -{booking ? formatNaira(booking.fee, true) : "₦0"}
+                        </span>
                       </div>
                       <div className="pt-2 border-t border-neutral-200 flex items-center justify-between font-extrabold text-sm text-[#001B40]">
                         <span>Net received</span>
-                        <span className="text-emerald-700 font-extrabold text-base">₦55,242</span>
+                        <span className="text-emerald-700 font-extrabold text-base">
+                          {formatNaira(netPayoutAmount)}
+                        </span>
                       </div>
                     </>
                   ) : (
-                    <div className="flex items-center justify-between text-[11px] text-emerald-700 font-semibold pt-1">
-                      <span>You receive</span>
-                      <span>₦55,242</span>
-                    </div>
+                    <>
+                      {booking && koboToNaira(booking.fee) > 0 && (
+                        <div className="flex items-center justify-between text-neutral-500">
+                          <span>Platform fee</span>
+                          <span className="font-medium text-red-500">
+                            -{formatNaira(booking.fee, true)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between text-[11px] text-emerald-700 font-semibold pt-1">
+                        <span>You receive</span>
+                        <span>{formatNaira(netPayoutAmount)}</span>
+                      </div>
+                    </>
                   )}
                 </div>
 

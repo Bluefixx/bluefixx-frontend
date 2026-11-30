@@ -27,10 +27,15 @@ export async function confirmBookingApi(
   id: string,
   idempotencyKey?: string
 ): Promise<{ status: "COMPLETED" }> {
+  const key =
+    idempotencyKey ||
+    (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `cnf_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
   return apiClient.post<{ status: "COMPLETED" }>(
     `/bookings/${id}/confirm`,
     {},
-    idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined
+    { headers: { "Idempotency-Key": key } }
   );
 }
 

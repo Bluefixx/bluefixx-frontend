@@ -61,25 +61,20 @@ export async function addBankAccountApi(
 }
 
 /**
- *Resolve / verify bank account number with bank code
+ * Resolve / verify bank account number with bank code via Paystack
  */
 export async function resolveBankAccountApi(
   bankCode: string,
   accountNumber: string
-): Promise<{ accountName: string; accountNumber: string }> {
-  try {
-    return await apiClient.get<{ accountName: string; accountNumber: string }>(
-      "/account/banks/resolve",
-      {
-        params: { bankCode, accountNumber },
-      }
-    );
-  } catch {
-    //If backend resolves on save or mock is enabled, return candidate display
-    const bank = SUPPORTED_NIGERIAN_BANKS.find((b) => b.code === bankCode);
-    return {
-      accountName: "Verified Account Name",
-      accountNumber,
-    };
-  }
+): Promise<{ accountName: string; accountNumber: string; ownershipStatus?: string }> {
+  const res = await apiClient.post<{
+    accountName: string;
+    accountNumber?: string;
+    ownershipStatus?: string;
+  }>("/account/banks/resolve", { bankCode, accountNumber });
+  return {
+    accountName: res.accountName,
+    accountNumber: res.accountNumber || accountNumber,
+    ownershipStatus: res.ownershipStatus,
+  };
 }

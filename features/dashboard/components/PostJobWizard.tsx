@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/lib/stores/auth-store";
 import { createJobApi, createSavedAddressApi, getCatalogApi, getSavedAddressesApi, uploadMediaFile } from "@/lib/api";
+import { getCurrentAddressFromGps } from "@/lib/geolocation";
 import { UrgencyLevel } from "@/types/customer";
 
 export default function PostJobWizard() {
@@ -1564,19 +1565,22 @@ export default function PostJobWizard() {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          if (!navigator.geolocation) {
-                            toast.error("Geolocation is not supported in this browser.");
-                            return;
+                        onClick={async () => {
+                          try {
+                            const loc = await getCurrentAddressFromGps();
+                            setNewAddrLat(loc.latitude);
+                            setNewAddrLng(loc.longitude);
+                            if (loc.streetAddress) {
+                              setNewAddrText(loc.streetAddress);
+                            }
+                            toast.success("Current address & GPS coordinates detected!");
+                          } catch (err) {
+                            toast.error(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not fetch GPS coordinates; using default."
+                            );
                           }
-                          navigator.geolocation.getCurrentPosition(
-                            (pos) => {
-                              setNewAddrLat(pos.coords.latitude);
-                              setNewAddrLng(pos.coords.longitude);
-                              toast.success("Location coordinates updated!");
-                            },
-                            () => toast.error("Could not fetch GPS coordinates; using default.")
-                          );
                         }}
                         className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
                       >

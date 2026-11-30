@@ -210,6 +210,32 @@ export interface Booking {
   visitEnd: string;
   reservationUntil?: string;
   completedAt: string | null;
+  /** Job title returned by the bookings list endpoint. */
+  title?: string;
+  /** Embedded service summary (name, slug) from the bookings list endpoint. */
+  service?: {
+    id?: string;
+    name?: string;
+    slug?: string;
+  };
+  /** Embedded quote summary from the bookings list endpoint. */
+  quote?: {
+    description?: string;
+    urgency?: string;
+    address?: {
+      label?: string;
+      address?: string;
+      latitude?: number;
+      longitude?: number;
+    };
+  };
+  /** Embedded artisan summary from the bookings list endpoint. */
+  artisan?: {
+    id?: string;
+    fullName?: string;
+    businessName?: string;
+    photoUrl?: string;
+  };
 }
 
 export interface BookingDetail extends Booking {

@@ -203,15 +203,15 @@ function BookingsPageContent() {
                       </span>
                     </div>
                     <h3 className="font-heading font-bold text-base text-[#0F1115]">
-                      {(booking as any).title || (booking as any).service?.name || "Service Booking"}
+                      {booking.title || booking.service?.name || "Service Booking"}
                     </h3>
-                    {(booking as any).quote?.description && (
+                    {booking.quote?.description && (
                       <p className="font-sans text-xs text-neutral-600 mt-1 line-clamp-2">
-                        {(booking as any).quote.description}
+                        {booking.quote.description}
                       </p>
                     )}
                     <p className="font-sans text-xs text-neutral-500 mt-1">
-                      {(booking as any).quote?.address?.address ? `${(booking as any).quote.address.address} · ` : ""}
+                      {booking.quote?.address?.address ? `${booking.quote.address.address} · ` : ""}
                       Visit: {booking.visitStart ? new Date(booking.visitStart).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "Scheduled"}
                     </p>
                   </div>
@@ -249,15 +249,15 @@ function BookingsPageContent() {
           activeBookingsList.find((b) => b.id === selectedCompletedBookingId) ||
           completedBookingsList[0];
         const releasedBase = Number(releasedBooking?.base || 0);
-        const releasedFee = Number((releasedBooking as any)?.fee || 0);
+        const releasedFee = Number(releasedBooking?.fee || 0);
         const releasedNet = Math.max(0, releasedBase - releasedFee);
         const releasedTitle =
-          (releasedBooking as any)?.title ||
-          (releasedBooking as any)?.service?.name ||
+          releasedBooking?.title ||
+          releasedBooking?.service?.name ||
           "Service Booking";
         const releasedArtisan =
-          (releasedBooking as any)?.artisan?.fullName ||
-          (releasedBooking as any)?.artisan?.businessName ||
+          releasedBooking?.artisan?.fullName ||
+          releasedBooking?.artisan?.businessName ||
           "Assigned Artisan";
 
         return completedViewMode === "payment-released" ? (
@@ -332,7 +332,7 @@ function BookingsPageContent() {
                       </span>
                     </div>
                     <h3 className="font-heading font-bold text-base text-[#0F1115]">
-                      {(booking as any).title || (booking as any).service?.name || "Service Booking"}
+                      {booking.title || booking.service?.name || "Service Booking"}
                     </h3>
                     <p className="font-sans text-xs text-neutral-500 mt-1">
                       Completed {booking.completedAt ? new Date(booking.completedAt).toLocaleDateString("en-NG", { dateStyle: "medium" }) : "Recently"}

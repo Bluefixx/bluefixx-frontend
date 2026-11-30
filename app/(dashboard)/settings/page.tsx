@@ -32,6 +32,7 @@ type SettingsTab =
   | "overview"
   | "personal-details"
   | "pin"
+  | "create-pin"
   | "notifications"
   | "language"
   | "support"
@@ -69,6 +70,8 @@ function SettingsPageContent() {
       setActiveTab("report-problem");
     } else if (tabParam === "referral" || tabParam === "invite") {
       setActiveTab("referral");
+    } else if (tabParam === "pin" || tabParam === "create-pin") {
+      setActiveTab("pin");
     } else {
       setActiveTab("overview");
     }
@@ -109,7 +112,7 @@ function SettingsPageContent() {
   }
 
   // View: Transaction PIN
-  if (activeTab === "pin") {
+  if (activeTab === "pin" || activeTab === "create-pin") {
     if (isArtisan) {
       return (
         <ArtisanCreatePinView
@@ -198,6 +201,7 @@ function SettingsPageContent() {
           if (
             tab === "personal-details" ||
             tab === "pin" ||
+            tab === "create-pin" ||
             tab === "notifications" ||
             tab === "language" ||
             tab === "support" ||

@@ -29,11 +29,11 @@ const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
 /** Map an upload purpose to the Cloudinary resource type the backend expects. */
 export function mediaResourceTypeFor(purpose: MediaPurpose, file?: File): MediaResourceType {
   if (purpose === "VOICE") return "video";
-  if (file && (purpose === "PORTFOLIO" || purpose === "CHAT")) {
+  if (file) {
     const mime = file.type.toLowerCase();
-    if (SUPPORTED_IMAGE_MIME_TYPES.has(mime)) return "image";
+    if (SUPPORTED_IMAGE_MIME_TYPES.has(mime) || mime.startsWith("image/")) return "image";
     if (mime.startsWith("video/") || mime.startsWith("audio/")) return "video";
-    return "raw";
+    if (purpose === "PORTFOLIO" || purpose === "CHAT") return "raw";
   }
   return VIDEO_PURPOSES.has(purpose) ? "video" : "image";
 }

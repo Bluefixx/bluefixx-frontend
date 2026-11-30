@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
+import { formatNaira } from "@/lib/utils/currency";
 import toast from "react-hot-toast";
 import JobPostingsView from "@/features/dashboard/components/JobPostingsView";
 import SecureJobPaymentView from "@/features/dashboard/components/SecureJobPaymentView";
@@ -156,6 +157,9 @@ function BookingsPageContent() {
             jobId={selectedActiveBookingId || "BFX-20481"}
             onBack={() => setActiveViewMode("list")}
             onPaymentReleased={() => {
+              if (selectedActiveBookingId) {
+                setSelectedCompletedBookingId(selectedActiveBookingId);
+              }
               handleTabChange("completed");
               setCompletedViewMode("payment-released");
             }}
@@ -239,9 +243,44 @@ function BookingsPageContent() {
       {/* ══════════════════════════════════════════════════════════ */}
       {/* 3. COMPLETED BOOKINGS                                      */}
       {/* ══════════════════════════════════════════════════════════ */}
-      {activeTab === "completed" && (
-        completedViewMode === "payment-released" ? (
+      {activeTab === "completed" && (() => {
+        const releasedBooking =
+          completedBookingsList.find((b) => b.id === selectedCompletedBookingId) ||
+          activeBookingsList.find((b) => b.id === selectedCompletedBookingId) ||
+          completedBookingsList[0];
+        const releasedBase = Number(releasedBooking?.base || 0);
+        const releasedFee = Number((releasedBooking as any)?.fee || 0);
+        const releasedNet = Math.max(0, releasedBase - releasedFee);
+        const releasedTitle =
+          (releasedBooking as any)?.title ||
+          (releasedBooking as any)?.service?.name ||
+          "Service Booking";
+        const releasedArtisan =
+          (releasedBooking as any)?.artisan?.fullName ||
+          (releasedBooking as any)?.artisan?.businessName ||
+          "Assigned Artisan";
+
+        return completedViewMode === "payment-released" ? (
           <PaymentReleasedView
+            jobId={releasedBooking?.id}
+            jobTitle={releasedTitle}
+            artisanName={releasedArtisan}
+            totalAmount={releasedBooking ? formatNaira(releasedBase, true) : "₦0"}
+            serviceFee={releasedBooking ? `-${formatNaira(releasedFee, true)}` : "₦0"}
+            artisanEarnings={releasedBooking ? formatNaira(releasedNet, true) : "₦0"}
+            transactionId={
+              releasedBooking?.id
+                ? `BF-${releasedBooking.id.slice(0, 6).toUpperCase()}`
+                : "Secured"
+            }
+            releaseDate={
+              releasedBooking?.completedAt
+                ? new Date(releasedBooking.completedAt).toLocaleString("en-NG", {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })
+                : "Just now"
+            }
             onBack={() => setCompletedViewMode("list")}
             onLeaveReview={() => setCompletedViewMode("rate-artisan")}
             onFileWarrantyClaim={() => setCompletedViewMode("warranty-claim")}
@@ -334,8 +373,8 @@ function BookingsPageContent() {
               ))
             )}
           </div>
-        )
-      )}
+        );
+      })()}
 
       {/* Post a Job Reminder Banner (Shown on Active & Completed tabs) */}
       {activeTab !== "job-posts" && (

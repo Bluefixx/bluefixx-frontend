@@ -37,7 +37,7 @@ import {
   updateArtisanAvailabilityApi,
 } from "@/lib/api/artisan";
 import { ArtisanDashboardResponse } from "@/types/artisan";
-import { formatNaira } from "@/lib/utils/currency";
+import { formatNaira, koboToNaira } from "@/lib/utils/currency";
 
 export type ArtisanVerificationState =
   | "verified"
@@ -533,6 +533,7 @@ function ArtisanHomeViewContent({
   if (currentView === "withdraw") {
     return (
       <ArtisanWithdrawFlowView
+        availableBalance={koboToNaira(dashboardData?.earnings?.available ?? "0")}
         onBackToEarnings={() => setCurrentView("earnings")}
         onBackToHome={() => setCurrentView("dashboard")}
       />

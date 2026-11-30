@@ -13,6 +13,7 @@ import {
   submitCustomerReviewApi,
 } from "@/lib/api/artisan";
 import { uploadMediaFile } from "@/lib/api/media";
+import { advanceBookingStatusApi } from "@/lib/api/bookings";
 import { ArtisanBookingDetail } from "@/types/artisan";
 import { generateIdempotencyKey } from "@/lib/utils/idempotency";
 import { formatNaira, koboToNaira, nairaToKobo } from "@/lib/utils/currency";
@@ -163,7 +164,7 @@ export function ArtisanActiveJobDetailView({
     if (!file) return;
     setIsUploadingUpdatePhoto(true);
     try {
-      const uploaded = await uploadMediaFile(file, "EVIDENCE");
+      const uploaded = await uploadMediaFile(file, "COMPLETION");
       setUploadedUpdateMedia({ mediaId: uploaded.id, url: uploaded.url || "" });
       toast.success("Work photo uploaded");
     } catch (err: unknown) {
@@ -180,7 +181,7 @@ export function ArtisanActiveJobDetailView({
     if (!file) return;
     setIsUploadingCompletionPhoto(true);
     try {
-      const uploaded = await uploadMediaFile(file, "EVIDENCE");
+      const uploaded = await uploadMediaFile(file, "COMPLETION");
       setCompletionPhotos((prev) => [
         ...prev,
         { mediaId: uploaded.id, url: uploaded.url || "" },
@@ -286,6 +287,21 @@ export function ArtisanActiveJobDetailView({
     if (!resolvedBookingId || !isCompletionReady) return;
     setIsSubmittingCompletion(true);
     try {
+      const latestBooking = await getArtisanBookingByIdApi(resolvedBookingId).catch(() => booking);
+      let currentStatus = latestBooking?.status || booking?.status;
+      if (currentStatus === "ACCEPTED") {
+        await advanceBookingStatusApi(resolvedBookingId, "ON_THE_WAY");
+        currentStatus = "ON_THE_WAY";
+      }
+      if (currentStatus === "ON_THE_WAY") {
+        await advanceBookingStatusApi(resolvedBookingId, "ARRIVED");
+        currentStatus = "ARRIVED";
+      }
+      if (currentStatus === "ARRIVED") {
+        await advanceBookingStatusApi(resolvedBookingId, "IN_PROGRESS");
+        currentStatus = "IN_PROGRESS";
+      }
+
       await submitBookingCompletionApi(resolvedBookingId, {
         mediaIds: completionPhotos.map((p) => p.mediaId),
         checklist: {
@@ -844,6 +860,7 @@ export function ArtisanActiveJobDetailView({
                           src={photo.url}
                           alt={`Proof ${idx + 1}`}
                           fill
+                          unoptimized
                           className="object-cover"
                         />
                       </div>

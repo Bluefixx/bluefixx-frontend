@@ -119,7 +119,7 @@ export async function setTransactionPinApi(payload: {
 export async function requestSecurityChallengeApi(
   action: string
 ): Promise<{ challengeId: string }> {
-  return apiClient.post<{ challengeId: string }>("/account/challenges", { action });
+  return apiClient.post<{ challengeId: string }>("/account/challenges", { purpose: action });
 }
 
 /**

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -10,14 +10,23 @@ import OtpChannelModal from "./OtpChannelModal";
 import PhoneInput from "@/components/ui/PhoneInput";
 import { useAuth, RegistrationStep } from "@/lib/stores/auth-store";
 import { registerApi, verifyPhoneApi, resendOtpApi, selectRoleApi } from "@/lib/api/auth";
-import { ApiError } from "@/lib/api/client";
+import { createSavedAddressApi, updateAccountProfileApi } from "@/lib/api/account";
+import { uploadMediaFile } from "@/lib/api/media";
+import { ApiError, getAccessToken } from "@/lib/api/client";
 import { toE164 } from "@/lib/utils/phone";
 import { getCurrentAddressFromGps } from "@/lib/geolocation";
+import {
+  NIGERIAN_STATES_DATA,
+  normalizeNigerianState,
+  getCitiesForState,
+  resolveCoordinatesForLocation,
+} from "@/lib/constants/nigeria-locations";
 import { OtpChannel } from "@/types/auth";
 
 export default function SignupPage() {
   const router = useRouter();
   const {
+    user,
     registrationData,
     setRegistrationData,
     registrationStep,
@@ -35,9 +44,36 @@ export default function SignupPage() {
     login,
     setUser,
     setActiveRole,
+    setLocationName,
     isLoading,
     setIsLoading,
   } = useAuth();
+
+  // Clear any stale global loading flag when entering signup
+  useEffect(() => {
+    setIsLoading(false);
+  }, [setIsLoading]);
+
+  // If an already-verified user was redirected here from /login because their role is null,
+  // resume onboarding at Step 5 (Location) instead of forcing them back through Step 1.
+  useEffect(() => {
+    if (registrationStep === 1 && user && getAccessToken() && !user.role) {
+      setRegistrationData({
+        fullName: user.fullName || registrationData.fullName,
+        email: user.email || registrationData.email,
+        phone: user.phone || registrationData.phone,
+      });
+      setRegistrationStep(5);
+    }
+  }, [
+    registrationStep,
+    user,
+    registrationData.fullName,
+    registrationData.email,
+    registrationData.phone,
+    setRegistrationData,
+    setRegistrationStep,
+  ]);
 
   // ── Step 1 Form State ─────────────────────────────────────────
   const [fullName, setFullName] = useState(registrationData.fullName || "");
@@ -62,12 +98,32 @@ export default function SignupPage() {
 
   // ── Step 4 Form State (Profile Photo) ─────────────────────────
   const [avatarPreview, setAvatarPreview] = useState<string | null>(registrationData.avatarUrl || null);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Step 5 Form State (Location) ──────────────────────────────
   const [selectedState, setSelectedState] = useState(registrationData.state || "Enugu");
   const [selectedCity, setSelectedCity] = useState(registrationData.city || "Independence Layout");
-  const [streetAddress, setStreetAddress] = useState(registrationData.streetAddress || "14 Ziks Avenue");
+  const [customDetectedCity, setCustomDetectedCity] = useState<string | null>(null);
+  const [customCityInput, setCustomCityInput] = useState("");
+  const [streetAddress, setStreetAddress] = useState(registrationData.streetAddress || "");
+  const [locationCoords, setLocationCoords] = useState<{ latitude: number; longitude: number } | null>(
+    registrationData.latitude && registrationData.longitude
+      ? { latitude: registrationData.latitude, longitude: registrationData.longitude }
+      : null
+  );
+  const [isLocating, setIsLocating] = useState(false);
+
+  const cityOptionsForState = useMemo(() => {
+    const presetCities = getCitiesForState(selectedState).map((c) => c.name);
+    if (
+      customDetectedCity &&
+      !presetCities.some((c) => c.toLowerCase() === customDetectedCity.toLowerCase())
+    ) {
+      return [customDetectedCity, ...presetCities];
+    }
+    return presetCities;
+  }, [selectedState, customDetectedCity]);
 
   // ── Step 6 Form State (Role Selection) ────────────────────────
   type RoleType = "customer" | "artisan" | "apprentice";
@@ -79,9 +135,8 @@ export default function SignupPage() {
       {[1, 2, 3, 4, 5, 6].map((step) => (
         <div
           key={step}
-          className={`${
-            step === currentStep ? "w-5 h-1.5 bg-[#001B40]" : "w-1.5 h-1.5 bg-neutral-300"
-          } rounded-full transition-all`}
+          className={`${step === currentStep ? "w-5 h-1.5 bg-[#001B40]" : "w-1.5 h-1.5 bg-neutral-300"
+            } rounded-full transition-all`}
         />
       ))}
       <span className="text-[10px] sm:text-xs text-neutral-500 font-medium ml-1">
@@ -441,6 +496,7 @@ export default function SignupPage() {
     const file = e.target.files?.[0];
     if (file) {
       const url = URL.createObjectURL(file);
+      setAvatarFile(file);
       setAvatarPreview(url);
       setRegistrationData({ avatarUrl: url });
       toast.success("Photo selected!");
@@ -457,37 +513,91 @@ export default function SignupPage() {
   }, [setRegistrationStep]);
 
   // ── Step 5 Handlers: Location ─────────────────────────────────
+  const handleStateChange = useCallback((nextState: string) => {
+    setSelectedState(nextState);
+    setCustomDetectedCity(null);
+    setCustomCityInput("");
+    setLocationCoords(null);
+    const cities = getCitiesForState(nextState);
+    setSelectedCity(cities[0]?.name || "");
+  }, []);
+
   const handleUseCurrentLocation = useCallback(async () => {
+    setIsLocating(true);
     try {
       const loc = await getCurrentAddressFromGps();
-      if (loc.state) setSelectedState(loc.state);
-      if (loc.city) setSelectedCity(loc.city);
-      if (loc.streetAddress) setStreetAddress(loc.streetAddress);
+      setLocationCoords({ latitude: loc.latitude, longitude: loc.longitude });
+
+      const normalizedState = normalizeNigerianState(loc.state);
+      const targetState = normalizedState || selectedState;
+      if (normalizedState) {
+        setSelectedState(normalizedState);
+      }
+
+      const availableCities = getCitiesForState(targetState);
+      const rawCity = loc.city?.trim();
+      if (rawCity) {
+        const exactMatch = availableCities.find(
+          (c) => c.name.toLowerCase() === rawCity.toLowerCase()
+        );
+        if (exactMatch) {
+          setCustomDetectedCity(null);
+          setSelectedCity(exactMatch.name);
+        } else {
+          setCustomDetectedCity(rawCity);
+          setSelectedCity(rawCity);
+        }
+      } else if (normalizedState && availableCities.length > 0) {
+        setCustomDetectedCity(null);
+        setSelectedCity(availableCities[0].name);
+      }
+
+      if (loc.streetAddress) {
+        setStreetAddress(loc.streetAddress);
+      }
+
       toast.success(
-        loc.city || loc.state
-          ? `Location detected: ${[loc.city, loc.state].filter(Boolean).join(", ")}`
+        rawCity || normalizedState
+          ? `Location detected: ${[rawCity, normalizedState || targetState].filter(Boolean).join(", ")}`
           : "Current location detected!"
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not detect current location.");
+    } finally {
+      setIsLocating(false);
     }
-  }, []);
+  }, [selectedState]);
 
   const handleStep5Continue = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
-      if (!selectedState || !selectedCity) {
+      const resolvedCity =
+        selectedCity === "__OTHER__" ? customCityInput.trim() : selectedCity.trim();
+      if (!selectedState || !resolvedCity) {
         toast.error("Please select your state and city.");
         return;
       }
+      const coords = locationCoords || resolveCoordinatesForLocation(selectedState, resolvedCity);
       setRegistrationData({
         state: selectedState,
-        city: selectedCity,
-        streetAddress,
+        city: resolvedCity,
+        streetAddress: streetAddress.trim(),
+        latitude: coords.latitude,
+        longitude: coords.longitude,
       });
+      setLocationName(`${resolvedCity}, ${selectedState}`);
       setRegistrationStep(6);
     },
-    [selectedState, selectedCity, streetAddress, setRegistrationData, setRegistrationStep]
+    [
+      selectedState,
+      selectedCity,
+      customCityInput,
+      streetAddress,
+      locationCoords,
+      setRegistrationData,
+      setLocationName,
+      setRegistrationStep,
+    ]
   );
 
   // ── Step 6 Handlers: Role Selection ───────────────────────────
@@ -501,38 +611,86 @@ export default function SignupPage() {
           selectedRole === "artisan"
             ? "ARTISAN"
             : selectedRole === "apprentice"
-            ? "LEARNER"
-            : "CUSTOMER";
+              ? "LEARNER"
+              : "CUSTOMER";
 
+        // Ensure we have an active access token before calling protected endpoints
+        if (!getAccessToken() && (registrationData.email || email) && (registrationData.password || password)) {
+          await login({
+            email: registrationData.email || email,
+            password: registrationData.password || password,
+          });
+        }
+
+        let resolvedUserId = user?.id;
         try {
-          await selectRoleApi({ role: backendRole });
+          const roleRes = await selectRoleApi({ role: backendRole });
+          if (roleRes?.user?.id) {
+            resolvedUserId = roleRes.user.id;
+          }
         } catch (roleErr) {
-          // If already selected or network mismatch, record notice and continue
-          console.warn("Role selection note:", roleErr);
+          const isAlreadySet =
+            roleErr instanceof ApiError &&
+            (roleErr.status === 409 ||
+              roleErr.code === "ROLE_ALREADY_SELECTED" ||
+              roleErr.code === "ROLE_ALREADY_SET");
+          if (!isAlreadySet) {
+            throw roleErr;
+          }
+        }
+
+        const resolvedCity =
+          selectedCity === "__OTHER__"
+            ? customCityInput.trim()
+            : registrationData.city || selectedCity;
+        const resolvedStreet = (registrationData.streetAddress ?? streetAddress).trim();
+        const coords =
+          locationCoords ||
+          (registrationData.latitude && registrationData.longitude
+            ? { latitude: registrationData.latitude, longitude: registrationData.longitude }
+            : resolveCoordinatesForLocation(selectedState, resolvedCity));
+
+        // Persist avatar and default address in background without blocking role completion
+        if (avatarFile && getAccessToken()) {
+          void uploadMediaFile(avatarFile, "PROFILE")
+            .then((uploaded) => updateAccountProfileApi({ photoId: uploaded.id }))
+            .catch((err) => console.debug("Avatar upload during signup skipped:", err));
+        }
+
+        if (selectedState && resolvedCity && getAccessToken()) {
+          void createSavedAddressApi({
+            label: "Primary",
+            address: [resolvedStreet, resolvedCity, selectedState].filter(Boolean).join(", "),
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            isDefault: true,
+          }).catch((err) => console.debug("Address save during signup skipped:", err));
         }
 
         setRegistrationData({ role: selectedRole });
         setActiveRole(selectedRole);
+        if (resolvedCity && selectedState) {
+          setLocationName(`${resolvedCity}, ${selectedState}`);
+        }
 
         // Save authenticated user profile to global store
         setUser({
-          id: "usr-" + Date.now().toString(36),
-          fullName: registrationData.fullName || fullName || "BlueFixx Member",
-          email: registrationData.email || email,
-          phone: verificationPhone || phone,
-          avatarUrl: avatarPreview || undefined,
+          id: resolvedUserId || user?.id || "usr-" + Date.now().toString(36),
+          fullName: user?.fullName || registrationData.fullName || fullName || "BlueFixx Member",
+          email: user?.email || registrationData.email || email,
+          phone: user?.phone || verificationPhone || phone,
+          avatarUrl: avatarPreview || user?.avatarUrl || undefined,
           state: selectedState,
-          city: selectedCity,
-          streetAddress,
+          city: resolvedCity,
+          streetAddress: resolvedStreet,
           role: selectedRole,
           isVerified: true,
         });
 
         toast.success(
-          `Welcome to BlueFixx! You are registered as ${
-            selectedRole === "customer"
-              ? "a Customer"
-              : selectedRole === "artisan"
+          `Welcome to BlueFixx! You are registered as ${selectedRole === "customer"
+            ? "a Customer"
+            : selectedRole === "artisan"
               ? "an Artisan"
               : "an Apprentice"
           }.`
@@ -548,18 +706,37 @@ export default function SignupPage() {
         }
       } catch (err: unknown) {
         if (err instanceof ApiError) {
-          toast.error(err.message || "Failed to complete registration.");
+          toast.error(err.message || "Failed to save your role. Please try again.");
         } else {
-          toast.error("Failed to complete registration.");
+          toast.error("Failed to complete registration. Please try again.");
         }
       } finally {
         setIsLoading(false);
       }
     },
     [
-      selectedRole, setIsLoading, setRegistrationData, setActiveRole, setUser,
-      registrationData, fullName, email, verificationPhone, phone,
-      avatarPreview, selectedState, selectedCity, streetAddress, router,
+      selectedRole,
+      setIsLoading,
+      setRegistrationData,
+      setActiveRole,
+      setLocationName,
+      setUser,
+      login,
+      user,
+      registrationData,
+      fullName,
+      email,
+      password,
+      verificationPhone,
+      phone,
+      avatarFile,
+      avatarPreview,
+      selectedState,
+      selectedCity,
+      customCityInput,
+      streetAddress,
+      locationCoords,
+      router,
     ]
   );
 
@@ -823,11 +1000,10 @@ export default function SignupPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedChannel("EMAIL")}
-                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                        selectedChannel === "EMAIL"
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${selectedChannel === "EMAIL"
                           ? "border-[#001B40] bg-blue-50/40 ring-1 ring-[#001B40]"
                           : "border-neutral-200 bg-white hover:border-neutral-300"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="w-8 h-8 rounded-xl bg-blue-100/70 text-[#001B40] flex items-center justify-center">
@@ -837,11 +1013,10 @@ export default function SignupPage() {
                           </svg>
                         </div>
                         <div
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                            selectedChannel === "EMAIL"
+                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${selectedChannel === "EMAIL"
                               ? "border-[#001B40] bg-[#001B40]"
                               : "border-neutral-300"
-                          }`}
+                            }`}
                         >
                           {selectedChannel === "EMAIL" && (
                             <div className="w-1.5 h-1.5 rounded-full bg-white" />
@@ -863,11 +1038,10 @@ export default function SignupPage() {
                     <button
                       type="button"
                       onClick={() => setSelectedChannel("SMS")}
-                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                        selectedChannel === "SMS"
+                      className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${selectedChannel === "SMS"
                           ? "border-[#001B40] bg-blue-50/40 ring-1 ring-[#001B40]"
                           : "border-neutral-200 bg-white hover:border-neutral-300"
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between">
                         <div className="w-8 h-8 rounded-xl bg-blue-100/70 text-[#001B40] flex items-center justify-center">
@@ -876,11 +1050,10 @@ export default function SignupPage() {
                           </svg>
                         </div>
                         <div
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                            selectedChannel === "SMS"
+                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${selectedChannel === "SMS"
                               ? "border-[#001B40] bg-[#001B40]"
                               : "border-neutral-300"
-                          }`}
+                            }`}
                         >
                           {selectedChannel === "SMS" && (
                             <div className="w-1.5 h-1.5 rounded-full bg-white" />
@@ -1014,13 +1187,12 @@ export default function SignupPage() {
                       value={digit}
                       onChange={(e) => handleOtpDigitChange(index, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                      className={`w-full aspect-square rounded-xl text-center text-lg sm:text-xl font-bold transition-all focus:outline-none ${
-                        otpError
+                      className={`w-full aspect-square rounded-xl text-center text-lg sm:text-xl font-bold transition-all focus:outline-none ${otpError
                           ? "border-2 border-red-500 bg-red-50/50 text-red-900"
                           : digit
-                          ? "border-2 border-[#001B40] bg-white text-neutral-900"
-                          : "border border-neutral-300 bg-white text-neutral-900 focus:border-[#001B40] focus:ring-1 focus:ring-[#001B40]"
-                      }`}
+                            ? "border-2 border-[#001B40] bg-white text-neutral-900"
+                            : "border border-neutral-300 bg-white text-neutral-900 focus:border-[#001B40] focus:ring-1 focus:ring-[#001B40]"
+                        }`}
                     />
                   ))}
                 </div>
@@ -1308,16 +1480,29 @@ export default function SignupPage() {
               <button
                 type="button"
                 onClick={handleUseCurrentLocation}
-                className="w-full h-12 rounded-xl border border-neutral-300 hover:bg-neutral-50 flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold text-neutral-800 transition-colors cursor-pointer"
+                disabled={isLocating}
+                className="w-full h-12 rounded-xl border border-neutral-300 hover:bg-neutral-50 flex items-center justify-center gap-2 text-xs sm:text-sm font-semibold text-neutral-800 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <svg className="w-4 h-4 text-neutral-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="22" y1="12" x2="18" y2="12" />
-                  <line x1="6" y1="12" x2="2" y2="12" />
-                  <line x1="12" y1="6" x2="12" y2="2" />
-                  <line x1="12" y1="22" x2="12" y2="18" />
-                </svg>
-                <span>Use my current location</span>
+                {isLocating ? (
+                  <>
+                    <svg className="w-4 h-4 animate-spin text-[#001B40]" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="opacity-25" />
+                      <path d="M4 12a8 8 0 018-8" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="opacity-75" />
+                    </svg>
+                    <span>Detecting your location...</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4 text-neutral-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <circle cx="12" cy="12" r="10" />
+                      <line x1="22" y1="12" x2="18" y2="12" />
+                      <line x1="6" y1="12" x2="2" y2="12" />
+                      <line x1="12" y1="6" x2="12" y2="2" />
+                      <line x1="12" y1="22" x2="12" y2="18" />
+                    </svg>
+                    <span>Use my current location</span>
+                  </>
+                )}
               </button>
 
               {/* Divider */}
@@ -1342,18 +1527,14 @@ export default function SignupPage() {
                       </span>
                       <select
                         value={selectedState}
-                        onChange={(e) => setSelectedState(e.target.value)}
+                        onChange={(e) => handleStateChange(e.target.value)}
                         className="w-full bg-white border border-neutral-300 rounded-xl py-2.5 pl-9 pr-8 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:border-[#001B40] appearance-none cursor-pointer"
                       >
-                        <option value="Enugu">Enugu</option>
-                        <option value="Lagos">Lagos</option>
-                        <option value="Abuja (FCT)">Abuja (FCT)</option>
-                        <option value="Rivers">Rivers</option>
-                        <option value="Oyo">Oyo</option>
-                        <option value="Anambra">Anambra</option>
-                        <option value="Delta">Delta</option>
-                        <option value="Kaduna">Kaduna</option>
-                        <option value="Kano">Kano</option>
+                        {NIGERIAN_STATES_DATA.map((st) => (
+                          <option key={st.name} value={st.name}>
+                            {st.name}
+                          </option>
+                        ))}
                       </select>
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none">
                         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1374,19 +1555,20 @@ export default function SignupPage() {
                       </span>
                       <select
                         value={selectedCity}
-                        onChange={(e) => setSelectedCity(e.target.value)}
+                        onChange={(e) => {
+                          setSelectedCity(e.target.value);
+                          if (e.target.value !== "__OTHER__") {
+                            setLocationCoords(null);
+                          }
+                        }}
                         className="w-full bg-white border border-neutral-300 rounded-xl py-2.5 pl-9 pr-8 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:border-[#001B40] appearance-none cursor-pointer"
                       >
-                        <option value="Independence Layout">Independence Layout</option>
-                        <option value="New Haven">New Haven</option>
-                        <option value="GRA">GRA</option>
-                        <option value="Ogui">Ogui</option>
-                        <option value="Trans-Ekulu">Trans-Ekulu</option>
-                        <option value="Ikeja">Ikeja</option>
-                        <option value="Lekki">Lekki</option>
-                        <option value="Victoria Island">Victoria Island</option>
-                        <option value="Maitama">Maitama</option>
-                        <option value="Wuse II">Wuse II</option>
+                        {cityOptionsForState.map((cityName) => (
+                          <option key={cityName} value={cityName}>
+                            {cityName}
+                          </option>
+                        ))}
+                        <option value="__OTHER__">Other (specify city/area)</option>
                       </select>
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none">
                         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -1396,6 +1578,21 @@ export default function SignupPage() {
                     </div>
                   </div>
                 </div>
+
+                {selectedCity === "__OTHER__" && (
+                  <div className="flex flex-col text-left">
+                    <label className="font-sans font-medium text-xs text-neutral-800 mb-1">
+                      Enter your city or area
+                    </label>
+                    <input
+                      type="text"
+                      value={customCityInput}
+                      onChange={(e) => setCustomCityInput(e.target.value)}
+                      placeholder="e.g. Ogudu, Garki, GRA"
+                      className="w-full bg-white border border-neutral-300 rounded-xl py-2.5 px-3.5 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#001B40] focus:ring-1 focus:ring-[#001B40]"
+                    />
+                  </div>
+                )}
 
                 {/* Street address */}
                 <div className="flex flex-col text-left">
@@ -1479,17 +1676,15 @@ export default function SignupPage() {
               {/* Option 1: Customer */}
               <div
                 onClick={() => setSelectedRole("customer")}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                  selectedRole === "customer"
+                className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${selectedRole === "customer"
                     ? "border-[#001B40] bg-blue-50/40 ring-1 ring-[#001B40]"
                     : "border-neutral-200 hover:border-neutral-300 bg-white"
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3.5">
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      selectedRole === "customer" ? "bg-[#001B40] text-white" : "bg-neutral-100 text-neutral-600"
-                    }`}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${selectedRole === "customer" ? "bg-[#001B40] text-white" : "bg-neutral-100 text-neutral-600"
+                      }`}
                   >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
@@ -1512,11 +1707,10 @@ export default function SignupPage() {
                 </div>
 
                 <div
-                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                    selectedRole === "customer"
+                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${selectedRole === "customer"
                       ? "bg-[#001B40] border-[#001B40] text-white"
                       : "border-neutral-300 bg-white"
-                  }`}
+                    }`}
                 >
                   {selectedRole === "customer" && (
                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
@@ -1529,17 +1723,15 @@ export default function SignupPage() {
               {/* Option 2: Artisan */}
               <div
                 onClick={() => setSelectedRole("artisan")}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                  selectedRole === "artisan"
+                className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${selectedRole === "artisan"
                     ? "border-[#001B40] bg-blue-50/40 ring-1 ring-[#001B40]"
                     : "border-neutral-200 hover:border-neutral-300 bg-white"
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3.5">
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      selectedRole === "artisan" ? "bg-[#001B40] text-white" : "bg-neutral-100 text-neutral-600"
-                    }`}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${selectedRole === "artisan" ? "bg-[#001B40] text-white" : "bg-neutral-100 text-neutral-600"
+                      }`}
                   >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
@@ -1561,11 +1753,10 @@ export default function SignupPage() {
                 </div>
 
                 <div
-                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                    selectedRole === "artisan"
+                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${selectedRole === "artisan"
                       ? "bg-[#001B40] border-[#001B40] text-white"
                       : "border-neutral-300 bg-white"
-                  }`}
+                    }`}
                 >
                   {selectedRole === "artisan" && (
                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
@@ -1578,17 +1769,15 @@ export default function SignupPage() {
               {/* Option 3: Apprentice */}
               <div
                 onClick={() => setSelectedRole("apprentice")}
-                className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                  selectedRole === "apprentice"
+                className={`p-4 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${selectedRole === "apprentice"
                     ? "border-[#001B40] bg-blue-50/40 ring-1 ring-[#001B40]"
                     : "border-neutral-200 hover:border-neutral-300 bg-white"
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3.5">
                   <div
-                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                      selectedRole === "apprentice" ? "bg-[#001B40] text-white" : "bg-neutral-100 text-neutral-600"
-                    }`}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${selectedRole === "apprentice" ? "bg-[#001B40] text-white" : "bg-neutral-100 text-neutral-600"
+                      }`}
                   >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                       <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
@@ -1611,11 +1800,10 @@ export default function SignupPage() {
                 </div>
 
                 <div
-                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                    selectedRole === "apprentice"
+                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${selectedRole === "apprentice"
                       ? "bg-[#001B40] border-[#001B40] text-white"
                       : "border-neutral-300 bg-white"
-                  }`}
+                    }`}
                 >
                   {selectedRole === "apprentice" && (
                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">

@@ -76,6 +76,7 @@ function processQueue(error: unknown, token: string | null = null) {
 // ── Axios Instance ────────────────────────────────────────────
 export const axiosInstance: AxiosInstance = axios.create({
   baseURL: BASE_URL,
+  timeout: 30000,
   withCredentials: true, // Send HttpOnly refresh cookies automatically
   headers: {
     "Content-Type": "application/json",
@@ -139,6 +140,7 @@ axiosInstance.interceptors.response.use(
           `${BASE_URL}/auth/refresh`,
           {},
           {
+            timeout: 15000,
             withCredentials: true,
             headers: {
               "X-Requested-With": "XMLHttpRequest",

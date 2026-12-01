@@ -25,6 +25,8 @@ export interface RegistrationData {
   state?: string;
   city?: string;
   streetAddress?: string;
+  latitude?: number;
+  longitude?: number;
   role?: "customer" | "artisan" | "apprentice";
 }
 

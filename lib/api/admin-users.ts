@@ -501,3 +501,41 @@ export async function getAdminArtisanIdentityApi(
     `/admin/artisans/${encodeURIComponent(id)}/identity`
   );
 }
+
+/**
+ * 12. Impersonate an account (read-only audit token)
+ * POST /api/v1/admin/accounts/{id}/impersonate
+ */
+export async function impersonateAdminAccountApi(
+  id: string,
+  reason: string
+): Promise<{
+  accessToken: string;
+  sessionId: string;
+  expiresAt: string;
+  readOnlyAudit: boolean;
+  impersonatedBy: string;
+}> {
+  return apiClient.post(`/admin/accounts/${encodeURIComponent(id)}/impersonate`, { reason });
+}
+
+/**
+ * 13. Revoke an active impersonation session
+ * POST /api/v1/admin/impersonation/revoke
+ */
+export async function revokeAdminImpersonationApi(sessionId: string): Promise<{ revoked: boolean }> {
+  return apiClient.post("/admin/impersonation/revoke", { sessionId });
+}
+
+/**
+ * 14. Global admin search across users, jobs, bookings, and transactions
+ * GET /api/v1/admin/search?q=
+ */
+export async function adminGlobalSearchApi(q: string): Promise<{
+  users?: unknown[];
+  jobs?: unknown[];
+  bookings?: unknown[];
+  transactions?: unknown[];
+}> {
+  return apiClient.get("/admin/search", { params: { q } });
+}

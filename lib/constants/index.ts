@@ -9,7 +9,7 @@ export const APP_CONFIG = {
 
 export const ROUTES = {
   HOME: "/",
-  SIGNIN: "/signin",
+  SIGNIN: "/login",
   SIGNUP: "/signup",
   WORKERS: "/workers",
   CUSTOMERS: "/customers",

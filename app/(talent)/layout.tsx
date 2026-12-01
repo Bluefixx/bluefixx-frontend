@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import DashboardSidebar from "@/features/dashboard/components/DashboardSidebar";
 import DashboardHeader from "@/features/dashboard/components/DashboardHeader";
 import UserRoleSwitcherModal from "@/features/dashboard/components/UserRoleSwitcherModal";
@@ -11,15 +12,25 @@ interface TalentLayoutProps {
 }
 
 export default function TalentLayout({ children }: TalentLayoutProps) {
-  const { setActiveRole } = useAuth();
+  const { user, isLoading, setActiveRole } = useAuth();
+  const isAuthenticated = Boolean(user);
+  const router = useRouter();
   const [isRoleSwitcherOpen, setIsRoleSwitcherOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // The shared header/sidebar render the apprentice (talent) navigation only when
-  // the active role is "apprentice". Enforce it for every /talent/* route.
   useEffect(() => {
-    setActiveRole("apprentice");
-  }, [setActiveRole]);
+    if (!isLoading && !isAuthenticated) {
+      router.replace("/login");
+      return;
+    }
+    if (isAuthenticated) {
+      setActiveRole("apprentice");
+    }
+  }, [isAuthenticated, isLoading, router, setActiveRole]);
+
+  if (isLoading || !isAuthenticated) {
+    return <div className="min-h-screen bg-[#FBFBFC] flex items-center justify-center text-xs text-neutral-400">Loading...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-[#FBFBFC] flex flex-row font-sans text-neutral-900">

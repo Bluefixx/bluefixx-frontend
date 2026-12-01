@@ -520,8 +520,9 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
 
         setChatMessages((prev) => [...prev, voiceMsg]);
         try {
+          const cleanType = mimeType.split(";")[0].trim() || "audio/webm";
           const audioFile = new File([audioBlob], `voicenote-${Date.now()}.${ext}`, {
-            type: mimeType,
+            type: cleanType,
           });
           const res = await uploadMediaFile(audioFile, "VOICE");
           await sendQuoteMessageApi(quoteId, {

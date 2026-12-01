@@ -293,11 +293,17 @@ function BookingsPageContent() {
           />
         ) : completedViewMode === "warranty-claim" ? (
           <WarrantyClaimView
+            jobId={releasedBooking?.id}
+            jobTitle={releasedTitle}
+            artisanName={releasedArtisan}
             onBack={() => setCompletedViewMode("list")}
             onSubmitSuccess={() => setCompletedViewMode("warranty-claim-sent")}
           />
         ) : completedViewMode === "warranty-claim-sent" ? (
           <WarrantyClaimSentView
+            artisanName={releasedArtisan}
+            jobTitle={releasedTitle}
+            quoteId={releasedBooking?.quoteId}
             onBack={() => setCompletedViewMode("list")}
             onViewBooking={() => setCompletedViewMode("list")}
           />

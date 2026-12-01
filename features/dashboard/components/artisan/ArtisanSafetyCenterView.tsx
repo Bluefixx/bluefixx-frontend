@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import toast from "react-hot-toast";
 import { submitSafetyReportApi } from "@/lib/api/artisan";
+import { createSafetyLocationShareApi, stopSafetyLocationShareApi } from "@/lib/api/support";
+import { useAuth } from "@/lib/stores/auth-store";
 import { SafetyIssueType } from "@/types/artisan";
 
 interface ArtisanSafetyCenterViewProps {
@@ -28,16 +30,50 @@ export function ArtisanSafetyCenterView({
   const [selectedReason, setSelectedReason] = useState<string>(
     "I feel unsafe at the customer's home"
   );
+  const { user } = useAuth();
   const [details, setDetails] = useState<string>("");
   const [isLocationSharing, setIsLocationSharing] = useState<boolean>(false);
+  const [activeShareId, setActiveShareId] = useState<string | null>(null);
 
-  const handleToggleLocation = () => {
-    setIsLocationSharing(!isLocationSharing);
-    if (!isLocationSharing) {
-      toast.success("Live location sharing activated with BlueFixx Safety Team");
-    } else {
-      toast("Location sharing stopped");
+  const handleToggleLocation = async () => {
+    if (isLocationSharing && activeShareId) {
+      try {
+        await stopSafetyLocationShareApi(activeShareId);
+        setActiveShareId(null);
+        setIsLocationSharing(false);
+        toast("Location sharing stopped");
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : "Failed to stop location sharing.");
+      }
+      return;
     }
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is not supported in this browser.");
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const share = await createSafetyLocationShareApi({
+            contactName: user?.fullName || "Artisan Emergency Contact",
+            contactPhone: user?.phone || "+2348000000000",
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            durationMinutes: 120,
+          });
+          setActiveShareId(share.id);
+          setIsLocationSharing(true);
+          toast.success("Live location sharing activated with BlueFixx Safety Team");
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : "Failed to start location sharing.");
+        }
+      },
+      () => {
+        toast.error("Please allow location access to share your live GPS.");
+      }
+    );
   };
 
   const handleCallPolice = () => {
@@ -63,11 +99,10 @@ export function ArtisanSafetyCenterView({
         details: details.trim() || undefined,
       });
       toast.success("Safety report logged. Support agent dispatched.");
-    } catch {
-      toast.success("Safety report logged. Support agent dispatched.");
-    } finally {
       setShowReportModal(false);
       setReportSubmitted(true);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit safety report.");
     }
   };
 

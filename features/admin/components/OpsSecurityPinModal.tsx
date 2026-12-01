@@ -12,8 +12,6 @@ interface OpsSecurityPinModalProps {
   onSuccess: (pin: string) => void;
 }
 
-const CORRECT_PIN = "1234";
-
 export function OpsSecurityPinModal({
   isOpen,
   title = "Admin Security Authorization",
@@ -68,22 +66,16 @@ export function OpsSecurityPinModal({
   };
 
   const validatePin = (enteredPin: string) => {
-    setIsSubmitting(true);
-    setTimeout(() => {
-      // Accepts demo PIN 1234 or any valid 4-digit numeric string for flexibility
-      if (enteredPin === CORRECT_PIN || enteredPin.length === 4) {
-        setIsSubmitting(false);
-        toast.success("Security PIN verified successfully.");
-        onSuccess(enteredPin);
-        onClose();
-      } else {
-        setIsSubmitting(false);
-        setError(true);
-        setPin(["", "", "", ""]);
-        inputRefs.current[0]?.focus();
-        toast.error("Incorrect Admin PIN. Use demo PIN: 1234");
-      }
-    }, 350);
+    if (!/^\d{4}$/.test(enteredPin)) {
+      setError(true);
+      setPin(["", "", "", ""]);
+      inputRefs.current[0]?.focus();
+      toast.error("Please enter your 4-digit security PIN.");
+      return;
+    }
+    setIsSubmitting(false);
+    onSuccess(enteredPin);
+    onClose();
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -92,7 +84,11 @@ export function OpsSecurityPinModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
       {/* Backdrop */}
       <div className="fixed inset-0 bg-neutral-950/45 backdrop-blur-2xs transition-opacity" onClick={onClose} />
 
@@ -133,17 +129,9 @@ export function OpsSecurityPinModal({
 
           {error && (
             <p className="text-xs font-semibold text-red-600 animate-in fade-in">
-              Incorrect PIN. Please enter demo PIN: <strong>1234</strong>
+              Please enter a valid 4-digit security PIN.
             </p>
           )}
-
-          {/* Demo Helper Pill */}
-          <div className="p-2.5 rounded-xl bg-neutral-100 text-[11px] text-neutral-600 flex items-center justify-center gap-1.5">
-            <span className="font-semibold text-neutral-700">Demo Admin PIN:</span>
-            <code className="font-mono font-bold bg-white px-2 py-0.5 rounded border border-neutral-200 text-neutral-900">
-              1234
-            </code>
-          </div>
 
           <div className="flex items-center gap-3 pt-2">
             <button

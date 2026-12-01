@@ -25,19 +25,17 @@ interface ArtisanQuoteFormViewProps {
 export function ArtisanQuoteFormView({
   jobId,
   quoteId,
-  jobTitle = "Kitchen Plumbing Repair",
-  customerName = "Daniel C.",
-  customerBudget = "₦25,000 - ₦50,000",
+  jobTitle = "Service Request",
+  customerName = "Customer",
+  customerBudget = "Negotiable",
   onBack,
   onQuoteSent,
 }: ArtisanQuoteFormViewProps) {
-  const [labour, setLabour] = useState("30,000");
-  const [materials, setMaterials] = useState("15,000");
+  const [labour, setLabour] = useState("");
+  const [materials, setMaterials] = useState("0");
   const [completionTime, setCompletionTime] = useState("2 days");
   const [warranty, setWarranty] = useState("21 days");
-  const [workDescription, setWorkDescription] = useState(
-    "Shut off the supply, replace the corroded section of pipe under the sink with new PVC, reseal both joints and pressure test. I'll also check the cabinet base for water damage."
-  );
+  const [workDescription, setWorkDescription] = useState("");
   const [materialsIncluded, setMaterialsIncluded] = useState("");
   const [materialsNotIncluded, setMaterialsNotIncluded] = useState("");
   const [additionalNotes, setAdditionalNotes] = useState("");
@@ -333,9 +331,10 @@ export function ArtisanQuoteFormView({
             {/* Send Quote Submit Action */}
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-white text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer"
+              disabled={isSubmitting}
+              className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-white text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
             >
-              Send Quote
+              {isSubmitting ? "Sending Quote..." : "Send Quote"}
             </button>
           </div>
         </div>

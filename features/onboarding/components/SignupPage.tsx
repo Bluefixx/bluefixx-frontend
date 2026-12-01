@@ -48,7 +48,7 @@ export default function SignupPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [agreedToTerms, setAgreedToTerms] = useState(true);
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
 
   // ── Step 2 Form State ─────────────────────────────────────────
   const [phoneForVerify, setPhoneForVerify] = useState(verificationPhone || phone || "");
@@ -65,9 +65,9 @@ export default function SignupPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // ── Step 5 Form State (Location) ──────────────────────────────
-  const [selectedState, setSelectedState] = useState(registrationData.state || "Enugu");
-  const [selectedCity, setSelectedCity] = useState(registrationData.city || "Independence Layout");
-  const [streetAddress, setStreetAddress] = useState(registrationData.streetAddress || "14 Ziks Avenue");
+  const [selectedState, setSelectedState] = useState(registrationData.state || "");
+  const [selectedCity, setSelectedCity] = useState(registrationData.city || "");
+  const [streetAddress, setStreetAddress] = useState(registrationData.streetAddress || "");
 
   // ── Step 6 Form State (Role Selection) ────────────────────────
   type RoleType = "customer" | "artisan" | "apprentice";

@@ -74,8 +74,15 @@ export async function markSupportCaseReadApi(
 /**
  * Open or resume the private BlueFixx live support conversation
  */
-export async function openSupportChatApi(): Promise<{ conversationId: string }> {
-  return apiClient.post<{ conversationId: string }>("/support/chat", {});
+export async function openSupportChatApi(): Promise<{
+  id: string;
+  conversationId?: string;
+  status?: string;
+}> {
+  return apiClient.post<{ id: string; conversationId?: string; status?: string }>(
+    "/support/chat",
+    {}
+  );
 }
 
 /**
@@ -83,4 +90,52 @@ export async function openSupportChatApi(): Promise<{ conversationId: string }> 
  */
 export async function getSupportConversationsApi(): Promise<unknown[]> {
   return apiClient.get<unknown[]>("/support/conversations");
+}
+
+export interface SafetyLocationShare {
+  id: string;
+  contactName: string;
+  contactPhone: string;
+  latitude: number;
+  longitude: number;
+  active: boolean;
+  expiresAt: string;
+  createdAt?: string;
+}
+
+/**
+ * Start a live safety location share with a trusted contact
+ */
+export async function createSafetyLocationShareApi(payload: {
+  contactName: string;
+  contactPhone: string;
+  latitude: number;
+  longitude: number;
+  durationMinutes?: number;
+}): Promise<SafetyLocationShare> {
+  return apiClient.post<SafetyLocationShare>("/safety/location-shares", payload);
+}
+
+/**
+ * List active safety location shares
+ */
+export async function getSafetyLocationSharesApi(): Promise<{ items: SafetyLocationShare[] }> {
+  return apiClient.get<{ items: SafetyLocationShare[] }>("/safety/location-shares");
+}
+
+/**
+ * Update GPS coordinates on an active safety location share
+ */
+export async function updateSafetyLocationShareApi(
+  shareId: string,
+  payload: { latitude: number; longitude: number }
+): Promise<SafetyLocationShare> {
+  return apiClient.patch<SafetyLocationShare>(`/safety/location-shares/${shareId}`, payload);
+}
+
+/**
+ * Stop an active safety location share
+ */
+export async function stopSafetyLocationShareApi(shareId: string): Promise<{ active: boolean }> {
+  return apiClient.delete<{ active: boolean }>(`/safety/location-shares/${shareId}`);
 }

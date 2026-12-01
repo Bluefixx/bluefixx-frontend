@@ -8,13 +8,15 @@ interface WarrantyClaimSentViewProps {
   onViewBooking: () => void;
   artisanName?: string;
   jobTitle?: string;
+  quoteId?: string;
 }
 
 export default function WarrantyClaimSentView({
   onBack,
   onViewBooking,
-  artisanName = "Emeka Okafor",
-  jobTitle = "Bathroom Plumbing Repair",
+  artisanName = "Assigned Artisan",
+  jobTitle = "Service Booking",
+  quoteId,
 }: WarrantyClaimSentViewProps) {
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12 animate-in fade-in duration-200">
@@ -59,7 +61,7 @@ export default function WarrantyClaimSentView({
         {/* Action Buttons Row */}
         <div className="flex flex-col sm:flex-row items-center gap-3 w-full mt-6">
           <Link
-            href="/messages?conversation=emeka"
+            href={quoteId ? `/messages?quoteId=${encodeURIComponent(quoteId)}` : "/messages"}
             className="w-full sm:w-1/2 py-3.5 px-4 rounded-xl border border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50 text-neutral-800 text-xs sm:text-sm font-bold text-center transition-colors cursor-pointer"
           >
             Message {artisanName.split(" ")[0]}

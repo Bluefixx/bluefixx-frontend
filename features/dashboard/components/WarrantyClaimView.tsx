@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import toast from "react-hot-toast";
+import { createSupportCaseApi } from "@/lib/api/support";
+import { uploadMediaFile } from "@/lib/api/media";
 
 interface WarrantyClaimViewProps {
   onBack?: () => void;
@@ -15,18 +17,20 @@ interface WarrantyClaimViewProps {
 export default function WarrantyClaimView({
   onBack,
   onSubmitSuccess,
-  jobId = "BFX-20481",
-  jobTitle = "Bathroom Plumbing Repair",
-  artisanName = "Emeka Okafor",
-  protectionPeriod = "Protected until 24 Aug · 09:39 · Covered under warranty",
+  jobId,
+  jobTitle = "Service Booking",
+  artisanName = "Assigned Artisan",
+  protectionPeriod = "Covered under warranty",
 }: WarrantyClaimViewProps) {
   const [selectedIssue, setSelectedIssue] = useState<string>("The leak is back");
-  const [problemDescription, setProblemDescription] = useState<string>(
-    "Water is dripping from the new p-trap joint under the sink since this morning."
-  );
-  const [photosCount, setPhotosCount] = useState<number>(1);
+  const [problemDescription, setProblemDescription] = useState<string>("");
+  const [mediaIds, setMediaIds] = useState<string[]>([]);
+  const [photosCount, setPhotosCount] = useState<number>(0);
   const [hasVideo, setHasVideo] = useState<boolean>(false);
+  const [isUploading, setIsUploading] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
 
   const issueOptions = [
     "The leak is back",
@@ -36,29 +40,87 @@ export default function WarrantyClaimView({
     "Other",
   ];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const mapIssueToCategory = (issue: string) => {
+    if (issue === "Damage from the repair") return "PROPERTY_DAMAGE" as const;
+    if (issue === "Work left unfinished") return "WORK_INCOMPLETE" as const;
+    return "WARRANTY" as const;
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!problemDescription.trim()) {
-      toast.error("Please provide a description of the issue.");
+    const trimmed = problemDescription.trim();
+    if (trimmed.length < 10) {
+      toast.error("Please provide at least 10 characters describing the issue.");
+      return;
+    }
+    if (!jobId) {
+      toast.error("Booking reference is missing.");
       return;
     }
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      await createSupportCaseApi({
+        kind: "WARRANTY",
+        bookingId: jobId,
+        category: mapIssueToCategory(selectedIssue),
+        description: `${selectedIssue}: ${trimmed}`,
+        mediaIds,
+      });
       toast.success("Warranty claim submitted successfully.");
       onSubmitSuccess();
-    }, 700);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit warranty claim.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleAddPhotos = () => {
-    setPhotosCount((prev) => prev + 1);
-    toast.success("Photo attached to warranty report.");
+  const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files?.length) return;
+    setIsUploading(true);
+    try {
+      let added = 0;
+      for (const file of Array.from(files)) {
+        const res = await uploadMediaFile(file, "EVIDENCE");
+        if (res?.id) {
+          setMediaIds((prev) => [...prev, res.id]);
+          added += 1;
+        }
+      }
+      if (added > 0) {
+        setPhotosCount((prev) => prev + added);
+        toast.success(`${added} photo(s) uploaded.`);
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload photo.");
+    } finally {
+      setIsUploading(false);
+      e.target.value = "";
+    }
   };
 
-  const handleAddVideo = () => {
-    setHasVideo(true);
-    toast.success("Video attached to warranty report.");
+  const handleVideoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploading(true);
+    try {
+      const res = await uploadMediaFile(file, "EVIDENCE");
+      if (res?.id) {
+        setMediaIds((prev) => [...prev, res.id]);
+        setHasVideo(true);
+        toast.success("Video uploaded.");
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload video.");
+    } finally {
+      setIsUploading(false);
+      e.target.value = "";
+    }
   };
+
+  const handleAddPhotos = () => photoInputRef.current?.click();
+  const handleAddVideo = () => videoInputRef.current?.click();
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12 animate-in fade-in duration-200">
@@ -133,11 +195,27 @@ export default function WarrantyClaimView({
             </div>
 
             {/* Photo / Video upload buttons */}
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={handlePhotoFiles}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              onChange={handleVideoFile}
+            />
             <div className="flex flex-col sm:flex-row items-center gap-3">
               <button
                 type="button"
+                disabled={isUploading}
                 onClick={handleAddPhotos}
-                className="w-full sm:w-1/2 py-2.5 px-4 rounded-xl border border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50 text-neutral-700 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full sm:w-1/2 py-2.5 px-4 rounded-xl border border-neutral-300 hover:border-neutral-400 hover:bg-neutral-50 text-neutral-700 text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <svg className="w-4 h-4 text-neutral-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />

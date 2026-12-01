@@ -263,3 +263,16 @@ export async function updateAdminReportScheduleApi(
 export async function deleteAdminReportScheduleApi(id: string): Promise<unknown> {
   return apiClient.delete<unknown>(`/admin/reports/schedules/${encodeURIComponent(id)}`);
 }
+
+/** GET /api/v1/admin/analytics/report?from=&to=&region=&trade= */
+export async function getAdminAnalyticsReportApi(params?: GetAnalyticsQueryParams): Promise<Record<string, unknown>> {
+  const queryParams: Record<string, string> = {};
+  if (params?.from) queryParams.from = params.from;
+  if (params?.to) queryParams.to = params.to;
+  if (params?.region) queryParams.region = params.region;
+  if (params?.trade) queryParams.trade = params.trade;
+
+  return apiClient.get<Record<string, unknown>>("/admin/analytics/report", {
+    params: queryParams,
+  });
+}

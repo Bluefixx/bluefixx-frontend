@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import toast from "react-hot-toast";
 import { respondToDisputeApi, submitSafetyReportApi } from "@/lib/api/artisan";
+import { uploadMediaFile } from "@/lib/api/media";
 import { SafetyIssueType } from "@/types/artisan";
 
 interface ArtisanReportProblemViewProps {
@@ -34,8 +35,35 @@ export function ArtisanReportProblemView({
   const [description, setDescription] = useState<string>("");
   const [photoCount, setPhotoCount] = useState<number>(0);
   const [videoCount, setVideoCount] = useState<number>(0);
+  const [mediaIds, setMediaIds] = useState<string[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<"report" | "dispute-detail">("report");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleEvidenceUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    kind: "photo" | "video"
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploading(true);
+    try {
+      const res = await uploadMediaFile(file, "EVIDENCE");
+      if (res?.id) {
+        setMediaIds((prev) => [...prev, res.id]);
+        if (kind === "photo") setPhotoCount((prev) => prev + 1);
+        else setVideoCount((prev) => prev + 1);
+        toast.success(`${kind === "photo" ? "Photo" : "Video"} uploaded`);
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : `Failed to upload ${kind}`);
+    } finally {
+      setIsUploading(false);
+      e.target.value = "";
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -320,14 +348,26 @@ export function ArtisanReportProblemView({
             <label className="text-xs font-bold text-[#0F1115]">
               Evidence
             </label>
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => handleEvidenceUpload(e, "photo")}
+            />
+            <input
+              ref={videoInputRef}
+              type="file"
+              accept="video/*"
+              className="hidden"
+              onChange={(e) => handleEvidenceUpload(e, "video")}
+            />
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  setPhotoCount((prev) => prev + 1);
-                  toast.success("Photo attached");
-                }}
-                className="py-4 px-3 rounded-2xl border border-dashed border-neutral-300 hover:border-neutral-400 bg-neutral-50/60 hover:bg-neutral-50 flex flex-col items-center justify-center gap-1.5 text-neutral-600 transition-colors cursor-pointer"
+                disabled={isUploading}
+                onClick={() => photoInputRef.current?.click()}
+                className="py-4 px-3 rounded-2xl border border-dashed border-neutral-300 hover:border-neutral-400 bg-neutral-50/60 hover:bg-neutral-50 flex flex-col items-center justify-center gap-1.5 text-neutral-600 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <svg className="w-5 h-5 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -340,11 +380,9 @@ export function ArtisanReportProblemView({
 
               <button
                 type="button"
-                onClick={() => {
-                  setVideoCount((prev) => prev + 1);
-                  toast.success("Video attached");
-                }}
-                className="py-4 px-3 rounded-2xl border border-dashed border-neutral-300 hover:border-neutral-400 bg-neutral-50/60 hover:bg-neutral-50 flex flex-col items-center justify-center gap-1.5 text-neutral-600 transition-colors cursor-pointer"
+                disabled={isUploading}
+                onClick={() => videoInputRef.current?.click()}
+                className="py-4 px-3 rounded-2xl border border-dashed border-neutral-300 hover:border-neutral-400 bg-neutral-50/60 hover:bg-neutral-50 flex flex-col items-center justify-center gap-1.5 text-neutral-600 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <svg className="w-5 h-5 text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polygon points="23 7 16 12 23 17 23 7" />

@@ -76,43 +76,45 @@ export function ArtisanSettingsOverviewView({
     };
   }, []);
 
-  const displayName = account?.user.fullName || user?.fullName || "—";
-  const displayLocation = ownProfile?.profile.area || locationName || "—";
-  const displayPhone = account?.user.phone || user?.phone || "—";
+  const displayName = account?.user?.fullName || user?.fullName || "—";
+  const displayLocation = ownProfile?.profile?.area || locationName || "—";
+  const displayPhone = account?.user?.phone || user?.phone || "—";
   const displayWallet = formatNaira(walletBalance);
-  const avatarUrl = account?.user.avatarUrl || user?.avatarUrl;
+  const avatarUrl = account?.user?.avatarUrl || user?.avatarUrl;
   const initial = (displayName || "?").trim().charAt(0).toUpperCase();
 
-  const pinConfigured = Boolean(account?.settings.pinConfigured);
-  const identityStatus = (ownProfile?.profile.identityStatus || "").toUpperCase();
+  const pinConfigured = Boolean(account?.settings?.pinConfigured);
+  const identityStatus = (ownProfile?.profile?.identityStatus || "").toUpperCase();
   const isIdentityVerified =
-    ownProfile?.profile.approval === "APPROVED" || /(APPROVED|VERIFIED|COMPLETE)/.test(identityStatus);
+    ownProfile?.profile?.approval === "APPROVED" || /(APPROVED|VERIFIED|COMPLETE)/.test(identityStatus);
   const isIdentityPending =
     !isIdentityVerified && /(PENDING|REVIEW|SUBMITTED|PROGRESS)/.test(identityStatus);
 
   const verifiedTradeCount = ownProfile?.services?.length ?? 0;
   const languageLabel =
-    LANGUAGE_LABELS[account?.settings.language || ""] || "English (Nigeria)";
+    LANGUAGE_LABELS[account?.settings?.language || ""] || "English (Nigeria)";
   const payoutLabel = beneficiary
     ? `${bankName || "Bank"} •••• ${beneficiary.last4}`
     : "No payout account";
   const emergencyLabel =
-    account?.settings.emergencyName && account?.settings.emergencyPhone
+    account?.settings?.emergencyName && account?.settings?.emergencyPhone
       ? `${account.settings.emergencyName} · ${account.settings.emergencyPhone}`
       : "Not set";
   const referralEarned = referral?.earnedTotal ? formatNaira(referral.earnedTotal, true) : "₦0";
-  const supportPhone = account?.contacts.supportPhone;
+  const supportPhone = account?.contacts?.supportPhone;
 
+  const { logout } = useAuth();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
-  const handleConfirmLogout = () => {
+  const handleConfirmLogout = async () => {
     setShowLogoutModal(false);
+    await logout();
     toast.success("Logged out successfully");
     if (onLogout) {
       onLogout();
     } else {
-      window.location.href = "/auth/login";
+      window.location.href = "/login";
     }
   };
 

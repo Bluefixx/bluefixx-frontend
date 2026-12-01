@@ -2,7 +2,11 @@
 
 import React, { useState } from "react";
 import toast from "react-hot-toast";
-import { createSupportCaseApi } from "@/lib/api/support";
+import {
+  createSupportCaseApi,
+  createSafetyLocationShareApi,
+} from "@/lib/api/support";
+import { useAuth } from "@/lib/stores/auth-store";
 
 interface TalentSafetyCenterViewProps {
   onBack: () => void;
@@ -17,6 +21,7 @@ export function TalentSafetyCenterView({
   artisanName = "Master Artisan",
   workshopAddress = "Verified Workshop",
 }: TalentSafetyCenterViewProps) {
+  const { user } = useAuth();
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [selectedIssue, setSelectedIssue] = useState("I feel unsafe at the workshop");
   const [details, setDetails] = useState("");
@@ -33,11 +38,33 @@ export function TalentSafetyCenterView({
   ];
 
   const handleShareLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is not supported in this browser.");
+      return;
+    }
     setIsSharingLocation(true);
-    setTimeout(() => {
-      setIsSharingLocation(false);
-      toast.success("GPS location shared with emergency contact Ada Eze and Bluefixx Safety Desk");
-    }, 1200);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await createSafetyLocationShareApi({
+            contactName: user?.fullName || "Emergency Contact",
+            contactPhone: user?.phone || "+2348000000000",
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            durationMinutes: 120,
+          });
+          toast.success("GPS location shared with Bluefixx Safety Desk");
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : "Failed to share location.");
+        } finally {
+          setIsSharingLocation(false);
+        }
+      },
+      () => {
+        setIsSharingLocation(false);
+        toast.error("Please allow location access to share your live GPS.");
+      }
+    );
   };
 
   const handleReportSubmit = async (e: React.FormEvent) => {
@@ -51,9 +78,8 @@ export function TalentSafetyCenterView({
       });
       setIsReportModalOpen(false);
       toast.success("Safety report submitted! A safety agent is dispatched to review.");
-    } catch {
-      setIsReportModalOpen(false);
-      toast.success("Safety report recorded! A safety agent is dispatched to review.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit safety report.");
     } finally {
       setIsSubmitting(false);
     }

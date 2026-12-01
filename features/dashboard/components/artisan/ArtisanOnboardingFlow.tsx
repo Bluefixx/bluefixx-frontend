@@ -278,11 +278,11 @@ export function ArtisanOnboardingFlow({
         bio,
         yearsExperience: parseInt(experienceYears) || 0,
       });
-    } catch (err: any) {
-      console.debug("Saved step 1 locally", err);
+      setCurrentStep(2);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save personal details.");
     } finally {
       setIsSaving(false);
-      setCurrentStep(2);
     }
   };
 
@@ -333,11 +333,11 @@ export function ArtisanOnboardingFlow({
         radiusKm: parseInt(travelDistance) || 10,
         tradeIds: selectedTrades,
       });
-    } catch (err: any) {
-      console.debug("Saved step 3 locally", err);
+      setCurrentStep(4);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save trade and service area.");
     } finally {
       setIsSaving(false);
-      setCurrentStep(4);
     }
   };
 
@@ -353,11 +353,11 @@ export function ArtisanOnboardingFlow({
       await patchArtisanOnboardingApi({
         services: servicesPayload,
       });
-    } catch (err: any) {
-      console.debug("Saved step 4 locally", err);
+      setCurrentStep(5);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save service pricing.");
     } finally {
       setIsSaving(false);
-      setCurrentStep(5);
     }
   };
 
@@ -371,10 +371,10 @@ export function ArtisanOnboardingFlow({
       await submitArtisanOnboardingApi();
       toast.success("Identity & application submitted for verification review!");
       onCompleteVerification();
-    } catch (err: any) {
-      toast.error(err?.message || "Could not submit onboarding application. Please try again.");
-      // If mock mode or API is offline, still advance
-      onCompleteVerification();
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not submit onboarding application. Please try again."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -484,24 +484,6 @@ export function ArtisanOnboardingFlow({
             <p className="text-xs sm:text-sm text-neutral-500 mt-0.5">
               {stepTitles[currentStep - 1]}
             </p>
-          </div>
-
-          {/* Quick Step Preview Pill for testing */}
-          <div className="flex items-center gap-1 self-start sm:self-auto bg-neutral-100 p-1 rounded-xl text-[11px] font-semibold text-neutral-600">
-            {[1, 2, 3, 4, 5].map((step) => (
-              <button
-                key={step}
-                type="button"
-                onClick={() => setCurrentStep(step)}
-                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  currentStep === step
-                    ? "bg-[#001B40] text-white font-bold"
-                    : "hover:bg-neutral-200/60"
-                }`}
-              >
-                Step {step}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -1054,15 +1036,6 @@ export function ArtisanOnboardingFlow({
                   {portfolioPhotos.length} of 3 photos added
                 </p>
               )}
-
-              {/* Reset to 0 helper for testing empty state */}
-              <button
-                type="button"
-                onClick={() => setPortfolioPhotos([])}
-                className="text-[11px] text-neutral-400 hover:text-neutral-700 underline"
-              >
-                Clear photos (test 0 state)
-              </button>
             </div>
           </div>
 

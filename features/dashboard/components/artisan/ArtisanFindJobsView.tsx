@@ -5,8 +5,8 @@ import Image from "next/image";
 import toast from "react-hot-toast";
 import { JobDetailData } from "./ArtisanJobDetailView";
 import { ArtisanFiltersModal, FilterOptions } from "./ArtisanFiltersModal";
-import { getArtisanJobsApi } from "@/lib/api/artisan";
-import { formatNaira } from "@/lib/utils/currency";
+import { getArtisanJobsApi, getServicesCatalogApi } from "@/lib/api/artisan";
+import { formatNaira, nairaToKobo } from "@/lib/utils/currency";
 
 interface ArtisanFindJobsViewProps {
   isVerified?: boolean;
@@ -14,6 +14,12 @@ interface ArtisanFindJobsViewProps {
   onContinueVerification?: () => void;
   onBackToDashboard?: () => void;
   onEditTrades?: () => void;
+}
+
+function parseDistanceKm(distance: string): number | undefined {
+  if (distance === "Any distance") return 5000;
+  const match = /^Within (\d+) km$/i.exec(distance);
+  return match ? Number(match[1]) : undefined;
 }
 
 export function ArtisanFindJobsView({
@@ -27,10 +33,13 @@ export function ArtisanFindJobsView({
   const [activeFilter, setActiveFilter] = useState("My trade");
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [forceEmptyState, setForceEmptyState] = useState(false);
+  const [overrideAllTrades, setOverrideAllTrades] = useState(false);
+  const [catalogTrades, setCatalogTrades] = useState<{ id: string; name: string }[]>([]);
+  const [effectiveRadiusKm, setEffectiveRadiusKm] = useState<number>(10);
 
   const [appliedFilters, setAppliedFilters] = useState<FilterOptions>({
-    trade: "Plumbing",
-    distance: "Within 10 km",
+    trade: "All trades",
+    distance: "Default",
     budget: "Any budget",
     urgency: "Any urgency",
     date: "Any date",
@@ -38,7 +47,20 @@ export function ArtisanFindJobsView({
   const [remoteJobs, setRemoteJobs] = useState<JobDetailData[] | null>(null);
   const [isLoadingJobs, setIsLoadingJobs] = useState(false);
 
-  // Fetch jobs from backend API based on active filter and query
+  useEffect(() => {
+    let mounted = true;
+    getServicesCatalogApi()
+      .then((trades) => {
+        if (!mounted || !Array.isArray(trades)) return;
+        setCatalogTrades(trades.map((t) => ({ id: t.id, name: t.name })));
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Fetch jobs from backend API based on active filter, modal filters, and query
   useEffect(() => {
     let mounted = true;
     setIsLoadingJobs(true);
@@ -51,14 +73,63 @@ export function ArtisanFindJobsView({
       "Highest budget": "highest-budget",
     };
 
+    const matchedTrade =
+      appliedFilters.trade !== "All trades"
+        ? catalogTrades.find(
+            (t) => t.name.toLowerCase() === appliedFilters.trade.toLowerCase()
+          )
+        : undefined;
+
+    const radiusKm = parseDistanceKm(appliedFilters.distance);
+    const minimumBudget =
+      appliedFilters.budget === "₦25k+"
+        ? nairaToKobo(25000)
+        : appliedFilters.budget === "₦50k+"
+        ? nairaToKobo(50000)
+        : appliedFilters.budget === "₦100k+"
+        ? nairaToKobo(100000)
+        : undefined;
+
+    const urgencyMap: Record<string, "EMERGENCY" | "WITHIN_TWO_DAYS" | "FLEXIBLE"> = {
+      Urgent: "EMERGENCY",
+      Soon: "WITHIN_TWO_DAYS",
+      Flexible: "FLEXIBLE",
+    };
+    const urgency =
+      activeFilter === "Urgent"
+        ? "EMERGENCY"
+        : urgencyMap[appliedFilters.urgency];
+
+    const dateMap: Record<string, "any" | "today" | "tomorrow" | "week"> = {
+      "Any date": "any",
+      Today: "today",
+      Tomorrow: "tomorrow",
+      "This week": "week",
+    };
+
     getArtisanJobsApi({
       q: searchQuery.trim() || undefined,
       sort: sortMapping[activeFilter] || "recommended",
-      myTrades: activeFilter === "My trade",
-      urgency: activeFilter === "Urgent" ? "EMERGENCY" : undefined,
+      tradeId: matchedTrade?.id,
+      myTrades: matchedTrade
+        ? false
+        : overrideAllTrades
+        ? false
+        : activeFilter === "My trade",
+      radiusKm,
+      minimumBudget,
+      urgency,
+      date: dateMap[appliedFilters.date] || "any",
     })
       .then((res) => {
-        if (!mounted || !res || !Array.isArray(res.items) || res.items.length === 0) return;
+        if (!mounted || !res || !Array.isArray(res.items)) return;
+        if (typeof res.radiusKm === "number") {
+          setEffectiveRadiusKm(res.radiusKm);
+        }
+        if (res.items.length === 0) {
+          setRemoteJobs([]);
+          return;
+        }
         const mapped: JobDetailData[] = res.items.map((it, idx) => ({
           id: it.id,
           code: `BFX-${it.id.slice(0, 5).toUpperCase()}`,
@@ -99,7 +170,7 @@ export function ArtisanFindJobsView({
     return () => {
       mounted = false;
     };
-  }, [activeFilter, searchQuery]);
+  }, [activeFilter, searchQuery, appliedFilters, overrideAllTrades, catalogTrades]);
 
   const filterChips = [
     "My trade",
@@ -266,12 +337,21 @@ export function ArtisanFindJobsView({
     return list;
   })();
 
-  const subheadSummary =
-    activeFilter === "Highest budget"
-      ? "4 jobs · Plumbing · Within 10 km"
-      : activeFilter === "Urgent"
-      ? "2 urgent jobs · Plumbing & Generator · Within 10 km"
-      : `${displayedJobs.length} jobs · Plumbing · Within 10 km`;
+  const activeDistanceLabel =
+    appliedFilters.distance === "Default"
+      ? `Within ${effectiveRadiusKm} km`
+      : appliedFilters.distance;
+
+  const activeTradeLabel =
+    appliedFilters.trade !== "All trades"
+      ? appliedFilters.trade
+      : overrideAllTrades
+      ? "All trades"
+      : activeFilter === "My trade"
+      ? "My trades"
+      : "All trades";
+
+  const subheadSummary = `${displayedJobs.length} ${displayedJobs.length === 1 ? "job" : "jobs"} · ${activeTradeLabel} · ${activeDistanceLabel}`;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16 select-none animate-in fade-in duration-200">
@@ -398,6 +478,9 @@ export function ArtisanFindJobsView({
               type="button"
               onClick={() => {
                 setActiveFilter(chip);
+                if (chip === "My trade") {
+                  setOverrideAllTrades(false);
+                }
                 setForceEmptyState(false);
               }}
               className={`px-4 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
@@ -427,7 +510,7 @@ export function ArtisanFindJobsView({
               No jobs in your area right now
             </h3>
             <p className="text-xs sm:text-sm text-neutral-500 max-w-md mx-auto leading-relaxed">
-              New plumbing and welding jobs within 10 km appear here. Widen your travel distance or add another trade to see more.
+              New jobs {appliedFilters.distance === "Any distance" ? "at any distance" : `within ${parseDistanceKm(appliedFilters.distance) ?? effectiveRadiusKm} km`} appear here. Widen your travel distance or add another trade to see more.
             </p>
           </div>
 
@@ -446,8 +529,18 @@ export function ArtisanFindJobsView({
               type="button"
               onClick={() => {
                 setForceEmptyState(false);
-                setActiveFilter("Highest budget");
-                toast.success("Travel distance widened to 25 km.");
+                const currentKm =
+                  parseDistanceKm(appliedFilters.distance) ?? effectiveRadiusKm ?? 10;
+                if (appliedFilters.distance === "Any distance") {
+                  toast.success("Already showing jobs at any distance.");
+                  return;
+                }
+                const nextKm = Math.min(currentKm + 25, 20000);
+                setAppliedFilters((prev) => ({
+                  ...prev,
+                  distance: `Within ${nextKm} km`,
+                }));
+                toast.success(`Travel distance widened to ${nextKm} km.`);
               }}
               className="w-full sm:w-auto px-6 py-3 rounded-xl bg-[#001B40] hover:bg-[#074292] text-xs sm:text-sm font-bold text-white transition-colors shadow-xs"
             >
@@ -566,9 +659,12 @@ export function ArtisanFindJobsView({
         isOpen={isFilterModalOpen}
         onClose={() => setIsFilterModalOpen(false)}
         initialFilters={appliedFilters}
+        trades={catalogTrades.map((t) => t.name)}
         onApplyFilters={(filters) => {
+          setForceEmptyState(false);
+          setOverrideAllTrades(filters.trade === "All trades");
           setAppliedFilters(filters);
-          toast.success("Filter preferences saved.");
+          toast.success("Filters applied.");
         }}
       />
     </div>

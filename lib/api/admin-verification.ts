@@ -611,4 +611,16 @@ export async function reviewArtisanDecisionApi(
   );
 }
 
+/**
+ * 8. Bulk approve or reject artisans
+ * POST /api/v1/admin/artisans/bulk-review
+ */
+export async function bulkReviewArtisansApi(payload: {
+  artisanIds: string[];
+  approve: boolean;
+  feedback?: string;
+}): Promise<{ processed: number }> {
+  return apiClient.post<{ processed: number }>("/admin/artisans/bulk-review", payload);
+}
+
 export { getMediaUrlApi };

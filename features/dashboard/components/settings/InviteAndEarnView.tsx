@@ -181,9 +181,13 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
   };
 
   const handleClaim = async () => {
+    if (!referralCode) {
+      toast.error("Referral code is not available.");
+      return;
+    }
     setIsClaiming(true);
     try {
-      const res = await claimReferralRewardApi();
+      const res = await claimReferralRewardApi({ code: referralCode });
       toast.success(res.message || "Referral reward claimed into your wallet!");
       await loadReferralData();
     } catch {

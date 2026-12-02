@@ -1037,18 +1037,20 @@ export function ArtisanActiveJobDetailView({
                             toast.error("Booking ID missing");
                             return;
                           }
-                          try {
-                            await submitCustomerReviewApi(targetBookingId, {
-                              stars: 5,
-                              tags: ["RESPECTFUL"],
-                              text: `Great experience working with ${customerName}.`,
+                          if (onRateCustomer) {
+                            onRateCustomer({
+                              bookingId: targetBookingId,
+                              name: customerName,
+                              jobTitle: booking?.title || booking?.service?.name || "Service Job",
+                              date: new Date().toLocaleDateString("en-NG", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              }),
                             });
-                            toast.success(`Review submitted for ${customerName}!`);
-                          } catch (err) {
-                            toast.error(
-                              err instanceof Error ? err.message : "Could not submit review"
-                            );
+                            return;
                           }
+                          toast.error("Review form is unavailable here.");
                         }}
                         className="w-full py-2.5 rounded-xl border border-neutral-300 hover:bg-neutral-50 text-xs sm:text-sm font-bold text-[#001B40] transition-colors cursor-pointer"
                       >

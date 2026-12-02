@@ -70,6 +70,17 @@ interface AuthProviderProps {
   children: React.ReactNode;
 }
 
+let inflightBootstrapRefresh: Promise<Awaited<ReturnType<typeof refreshApi>>> | null = null;
+
+function deduplicatedRefresh() {
+  if (!inflightBootstrapRefresh) {
+    inflightBootstrapRefresh = refreshApi().finally(() => {
+      inflightBootstrapRefresh = null;
+    });
+  }
+  return inflightBootstrapRefresh;
+}
+
 /**
  * Provider component that wraps the application to supply auth state.
  * Place this in the root layout or the onboarding layout.
@@ -136,6 +147,11 @@ export default function AuthProvider({ children }: AuthProviderProps) {
         } else {
           localStorage.removeItem("bluefixx_user");
           deleteCookie("bluefixx_active_role");
+          localStorage.removeItem("bluefixx_wallet_balance");
+          localStorage.removeItem("bluefixx_location_name");
+          localStorage.removeItem("bluefixx_active_role");
+          localStorage.removeItem("bluefixx_access_token");
+          sessionStorage.removeItem("bluefixx_access_token");
         }
       }
       return resolved;
@@ -163,7 +179,7 @@ export default function AuthProvider({ children }: AuthProviderProps) {
       localStorage.setItem("bluefixx_location_name", loc);
     }
   }, []);
-  const [isLoading, setIsLoading] = useState(DEFAULT_AUTH_STATE.isLoading);
+  const [isLoading, setIsLoading] = useState(true);
   const [challengeId, setChallengeId] = useState<string | null>(DEFAULT_AUTH_STATE.challengeId);
   const [registrationData, setRegistrationDataRaw] = useState<Partial<RegistrationData>>(
     DEFAULT_AUTH_STATE.registrationData
@@ -229,6 +245,13 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     setSelectedLanguageId("en");
     setIntroCompleted(false);
     deleteCookie("bluefixx_active_role");
+    if (typeof window !== "undefined") {
+      localStorage.removeItem("bluefixx_wallet_balance");
+      localStorage.removeItem("bluefixx_location_name");
+      localStorage.removeItem("bluefixx_active_role");
+      localStorage.removeItem("bluefixx_access_token");
+      sessionStorage.removeItem("bluefixx_access_token");
+    }
   }, [resetRegistration, setAccessToken, setActiveRole, setUser]);
 
   const toAppRole = useCallback((backendRole: string): AppRole => {
@@ -288,9 +311,8 @@ export default function AuthProvider({ children }: AuthProviderProps) {
         if (Array.isArray(switchRes.roles)) {
           setEnrolledRoles([...new Set(switchRes.roles.map(toAppRole))]);
         }
-      } catch {
-        // Fallback to local state when offline/mocked
-        setEnrolledRoles((prev) => (prev.includes(targetRole) ? prev : [...prev, targetRole]));
+      } catch (err) {
+        throw err;
       }
 
       if (onboarding) {
@@ -335,16 +357,49 @@ export default function AuthProvider({ children }: AuthProviderProps) {
 
   // Hydrate user profile & wallet on initial app load if authenticated
   useEffect(() => {
-    if (!getAccessToken()) return;
     let isMounted = true;
 
-    // Skip customer profile hydration when viewing the admin console
-    if (
-      typeof window !== "undefined" &&
-      (window.location.pathname.startsWith("/ops") || window.location.pathname.startsWith("/admin"))
-    ) {
-      return;
-    }
+    async function bootstrapSession() {
+      try {
+        if (!getAccessToken()) {
+          const hasRoleCookie =
+            typeof document !== "undefined" &&
+            document.cookie.includes("bluefixx_active_role=");
+          if (!hasRoleCookie) {
+            return;
+          }
+          try {
+            const refreshed = await deduplicatedRefresh();
+            if (!isMounted || !refreshed?.accessToken) {
+              resetAuth();
+              return;
+            }
+            setAccessToken(refreshed.accessToken);
+          } catch {
+            if (isMounted) resetAuth();
+            return;
+          }
+        }
+
+        const isAdminRoute =
+          typeof window !== "undefined" &&
+          (window.location.pathname.startsWith("/ops") ||
+            window.location.pathname.startsWith("/admin"));
+
+        if (isAdminRoute) {
+          await getCurrentUserApi()
+            .then((me) => {
+              if (!isMounted || !me) return;
+              const u = ((me as { user?: AuthUser }).user ?? me) as AuthUser & {
+                roles?: string[];
+              };
+              if (u && (u.id || u.email)) {
+                setUser(u);
+              }
+            })
+            .catch(() => undefined);
+          return;
+        }
 
     // 1. Profile & Active Role from /account
     getAccountProfileApi()
@@ -408,15 +463,19 @@ export default function AuthProvider({ children }: AuthProviderProps) {
         console.debug("Silent wallet balance hydration failed.", err);
       });
 
-    // 3. Enrolled roles & onboarding progress
-    // Run in a microtask so the role state updates happen asynchronously
-    // rather than synchronously inside the effect body.
-    void Promise.resolve().then(() => refreshRoles());
+        // 3. Enrolled roles & onboarding progress
+        await refreshRoles();
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+
+    void bootstrapSession();
 
     return () => {
       isMounted = false;
     };
-  }, [setUser, setActiveRole, setWalletBalance, refreshRoles]);
+  }, [setUser, setActiveRole, setWalletBalance, refreshRoles, setAccessToken, resetAuth]);
 
   const applySessionResponse = useCallback(
     (response: LoginResponse): LoginResponse => {

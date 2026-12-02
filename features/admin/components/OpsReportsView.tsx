@@ -3,14 +3,106 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { formatNaira } from "@/lib/utils/currency";
-import { MOCK_REPORTS_METRICS } from "../mockPlatformData";
 import { OpsScheduleReportModal } from "./OpsScheduleReportModal";
 import {
   getAdminAnalyticsOverviewApi,
+  getAdminAnalyticsReportApi,
   getAdminAnalyticsExportApi,
   createAdminReportScheduleApi,
   AdminAnalyticsOverview,
 } from "@/lib/api/admin-reports";
+
+const EMPTY_REPORTS_METRICS = {
+  userGrowth: [] as Array<{ month: string; customers: number; workers: number; talent: number }>,
+  registrationsByLocation: [] as Array<{
+    state: string;
+    count: number;
+    percentage: number;
+    lgas: Array<{ name: string; count: number }>;
+  }>,
+  retention: {
+    activeWorkers30d: 0,
+    activeWorkersDelta: "0.0%",
+    customersWithRepeatJob: 0,
+    customersRepeatDelta: "0.0%",
+    talentsCompletingModule: 0,
+    talentsModuleDelta: "0.0%",
+    dormantAccounts90d: 0,
+    dormantDelta: "0.0%",
+  },
+  jobFunnel: [] as Array<{
+    month: string;
+    posted: number;
+    accepted: number;
+    completed: number;
+    cancelled: number;
+  }>,
+  mostRequestedTrades: [] as Array<{ trade: string; count: number; percentage: number }>,
+  avgJobValueByTrade: [] as Array<{
+    trade: string;
+    valueKobo: number;
+    formatted: string;
+    percentage: number;
+  }>,
+  financeTrends: [] as Array<{
+    month: string;
+    gmvKobo: number;
+    commissionKobo: number;
+    refundsKobo: number;
+  }>,
+  financeKpis: {
+    takeRate: "0.0%",
+    takeRateDelta: "0.0%",
+    escrowDisputeRate: "0.0%",
+    escrowDisputeDelta: "0.0%",
+    refundApprovalRate: "0.0%",
+    refundApprovalDelta: "0.0%",
+    avgPayoutTurnaround: "0.0 days",
+    avgPayoutDelta: "0.0 days",
+  },
+  verificationThroughput: [] as Array<{
+    day: string;
+    approved: number;
+    rejected: number;
+    needsInfo: number;
+  }>,
+  topEarningWorkers: [] as Array<{
+    name: string;
+    trade: string;
+    jobs: number;
+    earningsKobo: number;
+  }>,
+  apprenticeshipKpis: {
+    openSlots: 0,
+    openSlotsDelta: "0 slots",
+    completionRate: "0%",
+    completionDelta: "0.0%",
+    placementRate: "0%",
+    placementDelta: "0.0%",
+    overdueMilestoneKobo: 0,
+    overdueDelta: "₦0",
+  },
+  supportKpis: {
+    resolvedInSla: "0.0%",
+    resolvedDelta: "0.0%",
+    firstResponseMedian: "0 hrs",
+    firstResponseDelta: "0 hrs",
+    escalatedToLead: 0,
+    escalatedDelta: "0 tickets",
+    medianTicketLife: "0h",
+    ticketLifeDelta: "0h",
+  },
+  disputesKpis: {
+    disputedJobsPercent: "0.0%",
+    disputedPercentDelta: "0.0%",
+    disputeRate: "0.0%",
+    disputeRateDelta: "0.0%",
+    medianTimeToClose: "0 days",
+    medianTimeDelta: "0 days",
+    favorArtisanVsCustomerSplit: "0%",
+    favorArtisanDelta: "0%",
+  },
+};
 import { AdminScheduledReport } from "../types";
 
 function computeExportRange(label: string): { from?: string; to?: string } {
@@ -43,25 +135,31 @@ export function OpsReportsView() {
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Live analytics overview
+  // Live analytics overview & report
   const [overview, setOverview] = useState<AdminAnalyticsOverview | null>(null);
+  const [metrics, setMetrics] = useState(EMPTY_REPORTS_METRICS);
   const [isLoadingOverview, setIsLoadingOverview] = useState(false);
 
   useEffect(() => {
     let active = true;
     setIsLoadingOverview(true);
     const range = computeExportRange(dateRange);
-    getAdminAnalyticsOverviewApi({
+    const query = {
       from: range.from,
       to: range.to,
       region: selectedRegion !== "All regions" ? selectedRegion : undefined,
       trade: selectedTrade !== "All trades" ? selectedTrade : undefined,
-    })
-      .then((data) => {
-        if (active) setOverview(data);
+    };
+    Promise.all([getAdminAnalyticsOverviewApi(query), getAdminAnalyticsReportApi(query)])
+      .then(([overviewData, reportData]) => {
+        if (!active) return;
+        setOverview(overviewData);
+        if (reportData && typeof reportData === "object") {
+          setMetrics((prev) => ({ ...prev, ...(reportData as Partial<typeof EMPTY_REPORTS_METRICS>) }));
+        }
       })
       .catch((err) => {
-        console.warn("Could not load analytics overview:", err);
+        console.warn("Could not load analytics report:", err);
       })
       .finally(() => {
         if (active) setIsLoadingOverview(false);
@@ -71,8 +169,6 @@ export function OpsReportsView() {
       active = false;
     };
   }, [dateRange, selectedRegion, selectedTrade]);
-
-  const metrics = MOCK_REPORTS_METRICS;
 
   // Export aggregated CSV
   const handleExportCSV = async () => {
@@ -362,7 +458,7 @@ export function OpsReportsView() {
               </svg>
 
               {/* Tooltip Overlay matching Screenshot */}
-              {hoveredMonthIndex !== null && (
+              {hoveredMonthIndex !== null && metrics.userGrowth[hoveredMonthIndex] && (
                 <div
                   className="absolute top-4 pointer-events-none bg-white p-3 rounded-xl shadow-xl border border-neutral-200 text-[11px] space-y-1 animate-in fade-in duration-150"
                   style={{ left: `calc(${10 + hoveredMonthIndex * 15}% + 10px)` }}
@@ -628,7 +724,7 @@ export function OpsReportsView() {
               </svg>
 
               {/* Tooltip Overlay */}
-              {hoveredFunnelIndex !== null && (
+              {hoveredFunnelIndex !== null && metrics.jobFunnel[hoveredFunnelIndex] && (
                 <div
                   className="absolute top-4 pointer-events-none bg-white p-3 rounded-xl shadow-xl border border-neutral-200 text-[11px] space-y-1 animate-in fade-in duration-150"
                   style={{ left: `calc(${10 + hoveredFunnelIndex * 14}% + 10px)` }}
@@ -798,7 +894,7 @@ export function OpsReportsView() {
                 })}
               </svg>
 
-              {hoveredFinanceIndex !== null && (
+              {hoveredFinanceIndex !== null && metrics.financeTrends[hoveredFinanceIndex] && (
                 <div
                   className="absolute top-4 pointer-events-none bg-white p-3 rounded-xl shadow-xl border border-neutral-200 text-[11px] space-y-1 animate-in fade-in duration-150"
                   style={{ left: `calc(${10 + hoveredFinanceIndex * 15}% + 10px)` }}
@@ -941,7 +1037,7 @@ export function OpsReportsView() {
                 })}
               </svg>
 
-              {hoveredThroughputIndex !== null && (
+              {hoveredThroughputIndex !== null && metrics.verificationThroughput[hoveredThroughputIndex] && (
                 <div
                   className="absolute top-4 pointer-events-none bg-white p-3 rounded-xl shadow-xl border border-neutral-200 text-[11px] space-y-1 animate-in fade-in duration-150"
                   style={{ left: `calc(${12 + hoveredThroughputIndex * 16}% + 10px)` }}

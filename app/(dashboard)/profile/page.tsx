@@ -82,7 +82,7 @@ export default function ProfilePage() {
           <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200/60">
             <span className="text-neutral-400 block text-xs">Default location</span>
             <span className="font-bold text-[#0F1115] mt-1 block">
-              {locationName || "Lagos, Nigeria"}
+              {locationName || "Location not set"}
             </span>
           </div>
 

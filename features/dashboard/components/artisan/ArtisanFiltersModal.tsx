@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 export interface FilterOptions {
   trade: string;
@@ -14,6 +14,7 @@ interface ArtisanFiltersModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialFilters?: FilterOptions;
+  trades?: string[];
   onApplyFilters: (filters: FilterOptions) => void;
 }
 
@@ -21,12 +22,13 @@ export function ArtisanFiltersModal({
   isOpen,
   onClose,
   initialFilters = {
-    trade: "Plumbing",
+    trade: "All trades",
     distance: "Within 10 km",
     budget: "Any budget",
     urgency: "Any urgency",
     date: "Any date",
   },
+  trades,
   onApplyFilters,
 }: ArtisanFiltersModalProps) {
   const [selectedTrade, setSelectedTrade] = useState(initialFilters.trade);
@@ -35,7 +37,21 @@ export function ArtisanFiltersModal({
   const [selectedUrgency, setSelectedUrgency] = useState(initialFilters.urgency);
   const [selectedDate, setSelectedDate] = useState(initialFilters.date);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedTrade(initialFilters.trade);
+    setSelectedDistance(initialFilters.distance);
+    setSelectedBudget(initialFilters.budget);
+    setSelectedUrgency(initialFilters.urgency);
+    setSelectedDate(initialFilters.date);
+  }, [isOpen, initialFilters]);
+
   if (!isOpen) return null;
+
+  const tradeOptions = [
+    ...(trades && trades.length > 0 ? trades : ["Plumbing", "Tiling", "Generator Repair"]),
+    "All trades",
+  ];
 
   const handleApply = () => {
     onApplyFilters({
@@ -86,7 +102,7 @@ export function ArtisanFiltersModal({
           <div className="space-y-2">
             <label className="block text-xs font-bold text-neutral-700">Trade</label>
             <div className="flex flex-wrap gap-2">
-              {["Plumbing", "Tiling", "Generator Repair", "All trades"].map((trade) => {
+              {tradeOptions.map((trade) => {
                 const isActive = selectedTrade === trade;
                 return (
                   <button

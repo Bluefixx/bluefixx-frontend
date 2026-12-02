@@ -20,19 +20,35 @@ interface TalentReferralViewProps {
 
 export function TalentReferralView({
   onBack,
-  referralCode: defaultCode = "BLUE-SIMEON",
+  referralCode: defaultCode = "",
 }: TalentReferralViewProps) {
   const [activeTab, setActiveTab] = useState<"all" | "in_progress" | "reward_earned" | "not_qualified">("all");
   const [code, setCode] = useState<string>(defaultCode);
   const [referrals, setReferrals] = useState<ReferralItem[]>([]);
+  const [summaryStats, setSummaryStats] = useState({
+    earnedNaira: 0,
+    invited: 0,
+    joined: 0,
+    inWindow: 0,
+    enrolled: 0,
+  });
 
   useEffect(() => {
     let isMounted = true;
     Promise.allSettled([getReferralSummaryApi(), getReferralHistoryApi()]).then(
       ([summaryRes, historyRes]) => {
         if (!isMounted) return;
-        if (summaryRes.status === "fulfilled" && summaryRes.value?.referralCode) {
-          setCode(summaryRes.value.referralCode);
+        if (summaryRes.status === "fulfilled" && summaryRes.value) {
+          const s = summaryRes.value as unknown as Record<string, unknown>;
+          if (typeof s.referralCode === "string") setCode(s.referralCode);
+          const earnedKobo = Number(s.earnedTotal ?? s.totalEarnedKobo ?? 0);
+          setSummaryStats({
+            earnedNaira: Math.round(earnedKobo / 100),
+            invited: Number(s.invitedCount ?? s.totalInvited ?? 0),
+            joined: Number(s.joinedCount ?? s.totalJoined ?? 0),
+            inWindow: Number(s.inProgressCount ?? s.pendingCount ?? 0),
+            enrolled: Number(s.qualifiedCount ?? s.completedCount ?? 0),
+          });
         }
         if (historyRes.status === "fulfilled" && Array.isArray(historyRes.value)) {
           const mapped: ReferralItem[] = historyRes.value.map((item: any) => ({
@@ -147,30 +163,18 @@ export function TalentReferralView({
           </div>
         </div>
 
-        {/* Right Promo Card */}
-        <div className="lg:col-span-4 bg-amber-50/90 border border-amber-200/80 rounded-3xl p-6 flex flex-col justify-between space-y-4 shadow-2xs">
+        {/* Right Info Card */}
+        <div className="lg:col-span-4 bg-blue-50/70 border border-blue-200/70 rounded-3xl p-6 flex flex-col justify-between space-y-4 shadow-2xs">
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-heading font-bold text-xs text-amber-900">
-                Double Referral Week
-              </span>
-              <span className="text-[10px] font-bold text-amber-700 bg-amber-200/60 px-2 py-0.5 rounded-full">
-                3 days left
-              </span>
-            </div>
-            <p className="font-sans text-xs text-amber-900/90 leading-relaxed">
-              Invite 3 friends who complete their first 30 days before 31 October and claim an extra ₦10,000 bonus.
+            <span className="font-heading font-bold text-xs text-[#001B40]">
+              How referrals work
+            </span>
+            <p className="font-sans text-xs text-neutral-600 leading-relaxed">
+              Share your referral code with friends. Once they enrol and complete their qualifying window, rewards are credited to your wallet.
             </p>
           </div>
-
-          <div className="space-y-1.5 pt-2 border-t border-amber-200/60">
-            <div className="flex justify-between text-[11px] text-amber-800 font-medium">
-              <span>1 / 3 friends enrolled</span>
-              <span>33%</span>
-            </div>
-            <div className="w-full bg-amber-200/70 h-2 rounded-full overflow-hidden">
-              <div className="bg-amber-600 h-full rounded-full w-1/3" />
-            </div>
+          <div className="text-[11px] text-neutral-500 pt-2 border-t border-blue-200/50">
+            {summaryStats.enrolled} of {summaryStats.joined} joined friends qualified
           </div>
         </div>
       </div>
@@ -179,28 +183,28 @@ export function TalentReferralView({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-3xl p-5 border border-neutral-200/80 shadow-2xs space-y-1">
           <span className="font-heading font-extrabold text-xl sm:text-2xl text-[#0F1115]">
-            ₦15,000
+            ₦{summaryStats.earnedNaira.toLocaleString("en-NG")}
           </span>
           <p className="font-sans text-xs text-neutral-400">Earned</p>
         </div>
 
         <div className="bg-white rounded-3xl p-5 border border-neutral-200/80 shadow-2xs space-y-1">
           <span className="font-heading font-extrabold text-xl sm:text-2xl text-[#0F1115]">
-            12
+            {summaryStats.invited}
           </span>
           <p className="font-sans text-xs text-neutral-400">Invited</p>
         </div>
 
         <div className="bg-white rounded-3xl p-5 border border-neutral-200/80 shadow-2xs space-y-1">
           <span className="font-heading font-extrabold text-xl sm:text-2xl text-[#0F1115]">
-            7
+            {summaryStats.joined}
           </span>
           <p className="font-sans text-xs text-neutral-400">Joined</p>
         </div>
 
         <div className="bg-white rounded-3xl p-5 border border-neutral-200/80 shadow-2xs space-y-1">
           <span className="font-heading font-extrabold text-xl sm:text-2xl text-[#0F1115]">
-            5
+            {summaryStats.inWindow}
           </span>
           <p className="font-sans text-xs text-neutral-400">In 30-day window</p>
         </div>
@@ -212,7 +216,9 @@ export function TalentReferralView({
           <h3 className="font-heading font-bold text-sm text-[#0F1115]">
             Referral progress
           </h3>
-          <span className="text-xs text-neutral-400">5/7 enrolled</span>
+          <span className="text-xs text-neutral-400">
+            {summaryStats.enrolled}/{summaryStats.joined} enrolled
+          </span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center text-xs pt-1">

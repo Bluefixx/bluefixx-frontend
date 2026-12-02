@@ -9,6 +9,7 @@ import {
   updateAdminAccountStatusApi,
   mapBackendAccountToAdminUser,
   GetAdminAccountsQueryParams,
+  impersonateAdminAccountApi,
 } from "@/lib/api/admin-users";
 import { getAdminVerificationStatsApi } from "@/lib/api/admin-verification";
 import { OpsSuspendModal } from "./OpsSuspendModal";
@@ -366,11 +367,16 @@ export function OpsUsersView() {
     setSelectedUserIds([]);
   };
 
-  const handleStartImpersonation = (u: AdminUser) => {
-    setImpersonatedUser(u);
-    setActiveMenuUserId(null);
-    setInspectUser(null);
-    toast.success(`Started read-only support session as ${u.fullName} (${u.role}).`);
+  const handleStartImpersonation = async (u: AdminUser) => {
+    try {
+      await impersonateAdminAccountApi(u.id, "Support audit review");
+      setImpersonatedUser(u);
+      setActiveMenuUserId(null);
+      setInspectUser(null);
+      toast.success(`Started read-only support session as ${u.fullName} (${u.role}).`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to start impersonation session.");
+    }
   };
 
   const handleStartImpersonationWithPin = (u: AdminUser) => {

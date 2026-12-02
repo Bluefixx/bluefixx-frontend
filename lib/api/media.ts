@@ -30,9 +30,25 @@ const SUPPORTED_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
 export function mediaResourceTypeFor(purpose: MediaPurpose, file?: File): MediaResourceType {
   if (purpose === "VOICE") return "video";
   if (file) {
-    const mime = file.type.toLowerCase();
-    if (SUPPORTED_IMAGE_MIME_TYPES.has(mime) || mime.startsWith("image/")) return "image";
-    if (mime.startsWith("video/") || mime.startsWith("audio/")) return "video";
+    const mime = file.type.split(";")[0].trim().toLowerCase();
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (
+      SUPPORTED_IMAGE_MIME_TYPES.has(mime) ||
+      mime.startsWith("image/") ||
+      ["jpg", "jpeg", "png", "webp", "heic", "avif", "gif"].includes(ext)
+    ) {
+      return "image";
+    }
+    if (mime === "application/pdf" || ext === "pdf") {
+      return purpose === "IDENTITY" ? "image" : "raw";
+    }
+    if (
+      mime.startsWith("video/") ||
+      mime.startsWith("audio/") ||
+      ["mp4", "mov", "webm", "mp3", "wav", "m4a", "ogg", "oga", "weba", "aac", "opus", "3gp", "mkv"].includes(ext)
+    ) {
+      return "video";
+    }
     if (purpose === "PORTFOLIO" || purpose === "CHAT") return "raw";
   }
   return VIDEO_PURPOSES.has(purpose) ? "video" : "image";
@@ -79,8 +95,13 @@ export async function uploadMediaFile(
     });
 
     // Upload the binary to the signed provider URL using the returned fields.
+    const cleanMime = file.type.split(";")[0].trim();
+    const uploadFile =
+      cleanMime && cleanMime !== file.type
+        ? new File([file], file.name, { type: cleanMime })
+        : file;
     const formData = new FormData();
-    formData.append("file", file);
+    formData.append("file", uploadFile);
     Object.entries(initRes.fields).forEach(([key, value]) => {
       formData.append(key, String(value));
     });

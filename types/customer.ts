@@ -570,10 +570,12 @@ export interface SupportCase {
 }
 
 export interface CreateSupportCaseRequest {
-  category: SupportCategory;
-  subject: string;
+  kind?: "SUPPORT" | "SAFETY" | "DISPUTE" | "WARRANTY" | "CONVERSATION_REPORT";
+  category: SupportCategory | "WARRANTY" | "WORK_INCOMPLETE" | "POOR_QUALITY" | "PROPERTY_DAMAGE" | "OTHER";
+  subject?: string;
   description: string;
   bookingId?: string;
+  quoteId?: string;
   mediaIds?: string[];
 }
 

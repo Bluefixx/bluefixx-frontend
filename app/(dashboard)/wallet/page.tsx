@@ -11,6 +11,7 @@ import {
   verifyPaymentApi,
   verifyWithdrawalApi,
 } from "@/lib/api/wallet";
+import { setTransactionPinApi } from "@/lib/api/account";
 import { FundWalletView } from "@/features/dashboard/components/FundWalletView";
 import { WithdrawWalletView } from "@/features/dashboard/components/WithdrawWalletView";
 
@@ -206,7 +207,7 @@ export default function WalletPage() {
     setBalance(newBal);
     const newTxn: WalletTransaction = {
       id: `txn-${Date.now()}`,
-      title: "Bank withdrawal - Access Bank",
+      title: "Bank withdrawal",
       category: "payment",
       date: "Just now",
       amount: amount,
@@ -219,10 +220,21 @@ export default function WalletPage() {
     setTransactions((prev) => [newTxn, ...prev]);
   };
 
-  const handleSavePin = (e: React.FormEvent) => {
+  const handleSavePin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsPinModalOpen(false);
-    toast.success("Transaction PIN updated successfully.");
+    const fullPin = pinDigits.join("");
+    if (!/^\d{4}$/.test(fullPin)) {
+      toast.error("Please enter a valid 4-digit PIN.");
+      return;
+    }
+    try {
+      await setTransactionPinApi({ pin: fullPin });
+      setPinDigits(["", "", "", ""]);
+      setIsPinModalOpen(false);
+      toast.success("Transaction PIN updated successfully.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to update Transaction PIN.");
+    }
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -527,7 +539,7 @@ export default function WalletPage() {
                     Payment methods
                   </span>
                   <span className="text-[11px] text-neutral-400 block truncate">
-                    Access Bank ···· 1416 · Default
+                    Default payout bank
                   </span>
                 </div>
               </div>
@@ -768,7 +780,7 @@ export default function WalletPage() {
             <div className="space-y-2">
               <div className="p-3 rounded-2xl border border-blue-200 bg-blue-50/50 flex items-center justify-between">
                 <div>
-                  <span className="font-bold text-xs text-[#001B40] block">Access Bank ···· 1416</span>
+                  <span className="font-bold text-xs text-[#001B40] block">Verified Payout Bank</span>
                   <span className="text-[10px] text-blue-700 font-semibold">Default withdrawal account</span>
                 </div>
                 <span className="text-xs font-bold text-emerald-600">✓ Active</span>

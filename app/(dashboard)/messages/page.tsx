@@ -35,7 +35,8 @@ interface ChatMessage {
 function CustomerMessagesView() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
-  const initialConversation = searchParams.get("conversation") === "support" ? "support" : "support";
+  const initialConversation =
+    searchParams.get("conversation") || searchParams.get("quoteId") || "support";
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState<string>(initialConversation);
@@ -393,8 +394,9 @@ function CustomerMessagesView() {
         if (activeConversation !== "support") {
           setChatMessages((prev) => [...prev, voiceMsg]);
           try {
+            const cleanType = mimeType.split(";")[0].trim() || "audio/webm";
             const audioFile = new File([audioBlob], `voicenote-${Date.now()}.${ext}`, {
-              type: mimeType,
+              type: cleanType,
             });
             const res = await uploadMediaFile(audioFile, "VOICE");
             await sendQuoteMessageApi(activeConversation, {

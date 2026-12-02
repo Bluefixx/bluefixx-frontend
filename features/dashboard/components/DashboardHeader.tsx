@@ -10,6 +10,7 @@ import AccountMenuDropdown from "./AccountMenuDropdown";
 import { NotificationsDropdown } from "./NotificationsDropdown";
 import { getNotificationsApi } from "@/lib/api/notifications";
 import { getSavedAddressesApi } from "@/lib/api/account";
+import { getCurrentAddressFromGps } from "@/lib/geolocation";
 import { getSocket } from "@/lib/realtime/socket";
 import { getAccessToken } from "@/lib/api/client";
 import { SavedAddress } from "@/types/customer";
@@ -122,6 +123,20 @@ export default function DashboardHeader({
 
     attachSocket();
 
+    // Resolve current GPS location first when no location is set, otherwise fall back to saved address
+    if (!locationName && typeof navigator !== "undefined" && navigator.geolocation) {
+      getCurrentAddressFromGps()
+        .then((gps) => {
+          if (!mounted) return;
+          const formatted =
+            [gps.city, gps.state].filter(Boolean).join(", ") || gps.streetAddress;
+          if (formatted) setLocationName(formatted);
+        })
+        .catch(() => {
+          // Ignore GPS denial and fall back to saved address below
+        });
+    }
+
     // Hydrate user addresses for dynamic location
     getSavedAddressesApi()
       .then((addrs) => {
@@ -129,8 +144,17 @@ export default function DashboardHeader({
         setSavedAddresses(addrs);
         if (!locationName && addrs.length > 0) {
           const def = addrs.find((a) => a.isDefault) || addrs[0];
-          const name = [def.area || def.street, def.city].filter(Boolean).join(", ");
-          if (name) setLocationName(name);
+          const raw = def as unknown as {
+            address?: string;
+            area?: string;
+            street?: string;
+            city?: string;
+          };
+          const name =
+            raw.address || [raw.area || raw.street, raw.city].filter(Boolean).join(", ");
+          if (name && !localStorage.getItem("bluefixx_location_name")) {
+            setLocationName(name);
+          }
         }
       })
       .catch(() => {});
@@ -146,7 +170,7 @@ export default function DashboardHeader({
 
   const displayLocation =
     locationName ||
-    (user?.city && user?.state ? `${user.city}, ${user.state}` : user?.state || "Lagos, Nigeria");
+    (user?.city && user?.state ? `${user.city}, ${user.state}` : user?.state || "Set location");
 
   const handleWalletClick = () => {
     toast(`Wallet balance: ₦${walletBalance.toLocaleString()}`, {
@@ -233,15 +257,26 @@ export default function DashboardHeader({
               <div className="space-y-1 mb-2">
                 <p className="text-[10px] uppercase font-bold text-neutral-400 px-1 mb-1">Saved Addresses</p>
                 {savedAddresses.map((addr) => {
-                  const addrLabel = [addr.area || addr.street, addr.city].filter(Boolean).join(", ");
-                  const isSelected = locationName === addrLabel || locationName === addr.title;
+                  const raw = addr as unknown as {
+                    address?: string;
+                    label?: string;
+                    title?: string;
+                    street?: string;
+                    area?: string;
+                    city?: string;
+                  };
+                  const label = raw.label || raw.title || "Address";
+                  const addrLabel =
+                    raw.address ||
+                    [raw.area || raw.street, raw.city].filter(Boolean).join(", ");
+                  const isSelected = locationName === addrLabel || locationName === label;
                   return (
                     <button
                       key={addr.id}
                       onClick={() => {
                         setLocationName(addrLabel);
                         setIsLocationModalOpen(false);
-                        toast.success(`Location set to ${addr.title || addr.city}`);
+                        toast.success(`Location set to ${label}`);
                       }}
                       className={`w-full text-left px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                         isSelected
@@ -250,7 +285,7 @@ export default function DashboardHeader({
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="font-bold">{addr.title || "Address"}</span>
+                        <span className="font-bold">{label}</span>
                         {addr.isDefault && (
                           <span className="text-[9px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded font-semibold">
                             Default
@@ -258,7 +293,7 @@ export default function DashboardHeader({
                         )}
                       </div>
                       <span className="text-[11px] text-neutral-500 block truncate">
-                        {addr.street || addr.area}, {addr.city}
+                        {addrLabel}
                       </span>
                     </button>
                   );
@@ -267,6 +302,28 @@ export default function DashboardHeader({
             )}
 
             <div className={`space-y-1 ${savedAddresses.length > 0 ? "pt-2 border-t border-neutral-100" : ""}`}>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const gps = await getCurrentAddressFromGps();
+                    const formatted =
+                      [gps.city, gps.state].filter(Boolean).join(", ") || gps.streetAddress;
+                    if (formatted) {
+                      setLocationName(formatted);
+                      setIsLocationModalOpen(false);
+                      toast.success(`Location updated to ${formatted}`);
+                    }
+                  } catch (err: unknown) {
+                    toast.error(
+                      err instanceof Error ? err.message : "Could not detect current location."
+                    );
+                  }
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#001B40] bg-blue-50/70 hover:bg-blue-100/70 transition-colors cursor-pointer mb-1.5"
+              >
+                Use current GPS location
+              </button>
               <p className="text-[10px] uppercase font-bold text-neutral-400 px-1 mb-1">Cities & Regions</p>
               {[
                 "Lagos, Nigeria",

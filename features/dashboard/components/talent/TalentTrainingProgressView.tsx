@@ -139,8 +139,8 @@ export function TalentTrainingProgressView({
             : a
         )
       );
-    } catch {
-      toast.success(`Submitted "${task.title}" for review!`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : `Failed to submit "${task.title}".`);
     }
   };
 
@@ -326,15 +326,6 @@ export function TalentTrainingProgressView({
               <h2 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
                 Training timeline
               </h2>
-              {onCompleteProgramme && (
-                <button
-                  type="button"
-                  onClick={onCompleteProgramme}
-                  className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer"
-                >
-                  Simulate Completion 🎓
-                </button>
-              )}
             </div>
 
             {timelineSteps.length > 0 ? (

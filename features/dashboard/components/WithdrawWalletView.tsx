@@ -291,7 +291,7 @@ export function WithdrawWalletView({
 
               <div className="flex items-center justify-between text-neutral-600">
                 <span>Destination</span>
-                <span className="font-medium text-neutral-800">NIP Transfer · Access Bank ···· 1416</span>
+                <span className="font-medium text-neutral-800">NIP Transfer · Verified Payout Account</span>
               </div>
 
               <div className="flex items-center justify-between text-neutral-600 pt-3 border-t border-neutral-100">
@@ -322,7 +322,7 @@ export function WithdrawWalletView({
                 ₦{newBalance.toLocaleString()}
               </div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-blue-200 text-xs">
-                <span>₦120,000 held for jobs in progress</span>
+                <span>Protected by BlueFixx Escrow</span>
               </div>
             </div>
 
@@ -429,10 +429,10 @@ export function WithdrawWalletView({
               </div>
               <div>
                 <span className="font-bold text-xs sm:text-sm text-neutral-900 block">
-                  Access Bank ···· 1416
+                  Default Payout Account
                 </span>
                 <span className="text-xs text-neutral-500">
-                  Daniel Eze · Verified Payout Account
+                  Verified Bank Transfer
                 </span>
               </div>
             </div>
@@ -539,7 +539,7 @@ export function WithdrawWalletView({
                 </svg>
               </div>
               <p className="text-xs text-neutral-500 leading-relaxed">
-                Enter your 4-digit transaction PIN to authorize transfer of <strong className="text-[#001B40]">₦{selectedAmount.toLocaleString()}</strong> to Access Bank.
+                Enter your 4-digit transaction PIN to authorize transfer of <strong className="text-[#001B40]">₦{selectedAmount.toLocaleString()}</strong> to your verified bank account.
               </p>
             </div>
 

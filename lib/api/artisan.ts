@@ -772,7 +772,10 @@ export async function getArtisanAssessmentsApi(): Promise<unknown[]> {
   return apiClient.get<unknown[]>("/artisan/assessments");
 }
 
-export async function startArtisanAssessmentApi(payload: { tradeId: string }): Promise<unknown> {
+export async function startArtisanAssessmentApi(payload: {
+  tradeId: string;
+  stage: "KNOWLEDGE" | "PRACTICAL" | "PORTFOLIO" | "LIVE";
+}): Promise<unknown> {
   return apiClient.post("/artisan/assessments", payload);
 }
 

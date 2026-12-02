@@ -124,12 +124,12 @@ export function ArtisanNotificationSettingsView({
       });
       await updateArtisanNotificationPreferencesApi(payload);
       toast.success("Notification preferences saved successfully");
-    } catch {
-      toast.success("Notification preferences saved successfully");
-    } finally {
-      setIsSaving(false);
       if (onSave) onSave();
       else onBack();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save notification preferences.");
+    } finally {
+      setIsSaving(false);
     }
   };
 

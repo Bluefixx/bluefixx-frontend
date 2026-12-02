@@ -328,13 +328,25 @@ export function ArtisanApprenticeProgressView({
               <>
                 <button
                   type="button"
-                  onClick={() => {
-                    toast.success(`Recommendation submitted for ${apprenticeName}!`);
-                    setHasRecommended(false);
+                  onClick={async () => {
+                    if (!enrollmentId) {
+                      toast.error("Enrollment ID is required.");
+                      return;
+                    }
+                    try {
+                      await submitApprenticeRecommendationApi(
+                        enrollmentId,
+                        `${apprenticeName} demonstrated strong technical skills and professionalism.`
+                      );
+                      toast.success(`Recommendation submitted for ${apprenticeName}!`);
+                      setHasRecommended(false);
+                    } catch (err: unknown) {
+                      toast.error(err instanceof Error ? err.message : "Failed to submit recommendation.");
+                    }
                   }}
                   className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer"
                 >
-                  Recommend Daniel
+                  Recommend {apprenticeName}
                 </button>
                 <button
                   type="button"

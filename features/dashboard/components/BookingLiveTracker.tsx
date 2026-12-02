@@ -22,7 +22,9 @@ type GoogleMapsApi = {
   maps: {
     Map: new (el: HTMLElement, opts: Record<string, unknown>) => {
       setCenter: (pos: { lat: number; lng: number }) => void;
+      panTo?: (pos: { lat: number; lng: number }) => void;
       setZoom: (z: number) => void;
+      getZoom?: () => number;
       setMapTypeId: (id: string) => void;
       fitBounds: (bounds: unknown, padding?: number) => void;
       addListener: (event: string, cb: (e: { latLng?: { lat: () => number; lng: () => number } }) => void) => void;
@@ -36,6 +38,7 @@ type GoogleMapsApi = {
       setPath: (path: Array<{ lat: number; lng: number }>) => void;
       setOptions: (opts: Record<string, unknown>) => void;
       setMap: (map: unknown) => void;
+      addListener?: (event: string, cb: () => void) => void;
     };
     LatLngBounds: new () => {
       extend: (pos: { lat: number; lng: number }) => void;
@@ -101,6 +104,42 @@ function decodePolyline(encoded: string): Array<[number, number]> {
   return points;
 }
 
+function distanceToRouteMeters(
+  lat: number,
+  lng: number,
+  polylinePoints: Array<[number, number]>
+): number {
+  if (polylinePoints.length === 0) return 0;
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+  const metersPerDegLat = 111_320;
+  const metersPerDegLng = 111_320 * cosLat;
+  const px = lng * metersPerDegLng;
+  const py = lat * metersPerDegLat;
+
+  if (polylinePoints.length === 1) {
+    const dx = polylinePoints[0][1] * metersPerDegLng - px;
+    const dy = polylinePoints[0][0] * metersPerDegLat - py;
+    return Math.hypot(dx, dy);
+  }
+
+  let minDist = Infinity;
+  for (let i = 0; i < polylinePoints.length - 1; i++) {
+    const ax = polylinePoints[i][1] * metersPerDegLng;
+    const ay = polylinePoints[i][0] * metersPerDegLat;
+    const bx = polylinePoints[i + 1][1] * metersPerDegLng;
+    const by = polylinePoints[i + 1][0] * metersPerDegLat;
+    const vx = bx - ax;
+    const vy = by - ay;
+    const lenSq = vx * vx + vy * vy;
+    const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / lenSq)) : 0;
+    const cx = ax + t * vx;
+    const cy = ay + t * vy;
+    const d = Math.hypot(px - cx, py - cy);
+    if (d < minDist) minDist = d;
+  }
+  return minDist;
+}
+
 const GOOGLE_MAPS_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || "";
 
 interface NavigationStep {
@@ -109,6 +148,13 @@ interface NavigationStep {
   durationSeconds: number;
   type: string;
   modifier?: string;
+}
+
+interface RouteOption {
+  geometry: string;
+  distanceKm: number;
+  etaMinutes: number;
+  steps: NavigationStep[];
 }
 
 function formatStepDistance(meters: number): string {
@@ -155,7 +201,16 @@ export default function BookingLiveTracker({
   const [showAllSteps, setShowAllSteps] = useState(false);
   const [clientPolyline, setClientPolyline] = useState<string | null>(null);
   const [clientRouteMeta, setClientRouteMeta] = useState<{ distanceKm: number; etaMinutes: number } | null>(null);
+  const [routeOptions, setRouteOptions] = useState<RouteOption[]>([]);
+  const [selectedRouteIdx, setSelectedRouteIdx] = useState<number>(0);
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
+  const [followUser, setFollowUser] = useState<boolean>(true);
+  const [rerouting, setRerouting] = useState<boolean>(false);
+  const [rerouteNonce, setRerouteNonce] = useState<number>(0);
   const lastNavOriginRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastSpokenKeyRef = useRef<string | null>(null);
+  const lastRerouteAtRef = useRef<number>(0);
+  const hasZoomedNavRef = useRef<boolean>(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const autoStartedRef = useRef(false);
@@ -166,6 +221,7 @@ export default function BookingLiveTracker({
   const gArtisanMarkerRef = useRef<InstanceType<GoogleMapsApi["maps"]["Marker"]> | null>(null);
   const gDestMarkerRef = useRef<InstanceType<GoogleMapsApi["maps"]["Marker"]> | null>(null);
   const gRouteLineRef = useRef<InstanceType<GoogleMapsApi["maps"]["Polyline"]> | null>(null);
+  const gAltLinesRef = useRef<Array<InstanceType<GoogleMapsApi["maps"]["Polyline"]>>>([]);
 
   // Leaflet fallback refs
   const lMapRef = useRef<L.Map | null>(null);
@@ -173,6 +229,70 @@ export default function BookingLiveTracker({
   const lArtisanMarkerRef = useRef<L.Marker | null>(null);
   const lDestMarkerRef = useRef<L.Marker | null>(null);
   const lRouteLineRef = useRef<L.Polyline | null>(null);
+  const lAltLinesRef = useRef<L.Polyline[]>([]);
+
+  const speakPrompt = useCallback(
+    (text: string) => {
+      if (!voiceEnabled || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 1;
+        utterance.pitch = 1;
+        window.speechSynthesis.speak(utterance);
+      } catch {
+        // Ignore browser speech synthesis blocks
+      }
+    },
+    [voiceEnabled]
+  );
+
+  const triggerRecalibrate = useCallback(
+    (spokenText?: string) => {
+      lastNavOriginRef.current = null;
+      lastRerouteAtRef.current = Date.now();
+      setRerouting(true);
+      setRerouteNonce((n) => n + 1);
+      if (spokenText) speakPrompt(spokenText);
+    },
+    [speakPrompt]
+  );
+
+  const handleZoom = useCallback((delta: number) => {
+    setFollowUser(false);
+    if (gMapRef.current) {
+      const curr = gMapRef.current.getZoom?.() ?? 15;
+      gMapRef.current.setZoom(Math.max(3, Math.min(20, curr + delta)));
+    } else if (lMapRef.current) {
+      const curr = lMapRef.current.getZoom();
+      lMapRef.current.setZoom(Math.max(3, Math.min(19, curr + delta)));
+    }
+  }, []);
+
+  const handleRecenter = useCallback(() => {
+    setFollowUser(true);
+    const art = snapshot?.artisan;
+    if (art) {
+      if (gMapRef.current) {
+        gMapRef.current.panTo?.({ lat: art.latitude, lng: art.longitude });
+        gMapRef.current.setCenter({ lat: art.latitude, lng: art.longitude });
+        gMapRef.current.setZoom(navigating ? 17 : 15);
+      } else if (lMapRef.current) {
+        lMapRef.current.setView([art.latitude, art.longitude], navigating ? 17 : 15);
+      }
+    }
+  }, [navigating, snapshot?.artisan]);
+
+  const selectRoute = useCallback((idx: number, optionsList?: RouteOption[]) => {
+    const list = optionsList ?? routeOptions;
+    const opt = list[idx];
+    if (!opt) return;
+    setSelectedRouteIdx(idx);
+    setClientPolyline(opt.geometry);
+    setClientRouteMeta({ distanceKm: opt.distanceKm, etaMinutes: opt.etaMinutes });
+    setNavSteps(opt.steps);
+    lastSpokenKeyRef.current = null;
+  }, [routeOptions]);
 
   const loadSnapshot = useCallback(async () => {
     try {
@@ -251,16 +371,19 @@ export default function BookingLiveTracker({
   }, [bookingId, loadSnapshot, onStatusChanged]);
 
   const sendLocationPayload = useCallback(
-    async (payload: {
-      latitude: number;
-      longitude: number;
-      accuracyMeters: number;
-      source?: "GPS" | "MAP_PIN";
-      heading?: number;
-      speedMps?: number;
-      capturedAt: string;
-    }) => {
-      setCoarseHint(null);
+    async (
+      payload: {
+        latitude: number;
+        longitude: number;
+        accuracyMeters: number;
+        source?: "GPS" | "MAP_PIN";
+        heading?: number;
+        speedMps?: number;
+        capturedAt: string;
+      },
+      keepHint = false
+    ) => {
+      if (!keepHint) setCoarseHint(null);
       const socket = getSocket();
       if (socket?.connected) {
         try {
@@ -295,19 +418,11 @@ export default function BookingLiveTracker({
     const sendCoords = async (pos: GeolocationPosition) => {
       const { latitude, longitude, accuracy, heading, speed } = pos.coords;
       setGpsAccuracy(Math.round(accuracy));
-      if (accuracy > 150) {
+      const isCoarse = accuracy > 150;
+      if (isCoarse) {
         setCoarseHint(
-          `Browser location is approximate (±${Math.round(accuracy)}m). Click your exact spot on the map to set your pin.`
+          `Browser location is approximate (±${Math.round(accuracy)}m). Using it to show routes — click your exact spot on the map to refine your pin.`
         );
-        // Center map on the user's approximate area so they aren't stuck looking at a default address
-        if (gMapRef.current) {
-          gMapRef.current.setCenter({ lat: latitude, lng: longitude });
-          gMapRef.current.setZoom(14);
-        } else if (lMapRef.current) {
-          lMapRef.current.setView([latitude, longitude], 14);
-        }
-        setSharingGps(false);
-        return;
       }
 
       const now = Date.now();
@@ -316,17 +431,20 @@ export default function BookingLiveTracker({
       const capturedMs =
         pos.timestamp && Math.abs(now - pos.timestamp) < 60_000 ? pos.timestamp : now;
 
-      await sendLocationPayload({
-        latitude,
-        longitude,
-        accuracyMeters: Math.round(accuracy),
-        source: "GPS",
-        ...(typeof heading === "number" && Number.isFinite(heading) && heading >= 0
-          ? { heading }
-          : {}),
-        ...(typeof speed === "number" && Number.isFinite(speed) && speed >= 0 ? { speedMps: speed } : {}),
-        capturedAt: new Date(capturedMs).toISOString(),
-      });
+      await sendLocationPayload(
+        {
+          latitude,
+          longitude,
+          accuracyMeters: Math.min(Math.round(accuracy), 5000),
+          source: isCoarse ? "MAP_PIN" : "GPS",
+          ...(typeof heading === "number" && Number.isFinite(heading) && heading >= 0
+            ? { heading }
+            : {}),
+          ...(typeof speed === "number" && Number.isFinite(speed) && speed >= 0 ? { speedMps: speed } : {}),
+          capturedAt: new Date(capturedMs).toISOString(),
+        },
+        isCoarse
+      );
     };
 
     const watchId = navigator.geolocation.watchPosition(
@@ -352,7 +470,7 @@ export default function BookingLiveTracker({
     }
   }, [mapType]);
 
-  // Fetch turn-by-turn navigation steps & road polyline whenever artisan & destination are available
+  // Fetch turn-by-turn navigation steps, primary route, & alternate routes whenever artisan & destination are available
   useEffect(() => {
     const art = snapshot?.artisan;
     const dest = snapshot?.destination;
@@ -364,14 +482,14 @@ export default function BookingLiveTracker({
       prev &&
       Math.abs(prev.lat - art.latitude) < 0.0002 &&
       Math.abs(prev.lng - art.longitude) < 0.0002 &&
-      (clientPolyline || navSteps.length > 0)
+      (routeOptions.length > 0 || clientPolyline || navSteps.length > 0)
     ) {
       return;
     }
     lastNavOriginRef.current = { lat: art.latitude, lng: art.longitude };
 
     let cancelled = false;
-    const url = `https://router.project-osrm.org/route/v1/driving/${art.longitude},${art.latitude};${dest.longitude},${dest.latitude}?overview=full&geometries=polyline&steps=true`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${art.longitude},${art.latitude};${dest.longitude},${dest.latitude}?overview=full&geometries=polyline&steps=true&alternatives=true`;
     fetch(url)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: {
@@ -389,25 +507,40 @@ export default function BookingLiveTracker({
           }>;
         }>;
       } | null) => {
-        if (cancelled || !data?.routes?.[0]) return;
-        const route = data.routes[0];
-        if (route.geometry) setClientPolyline(route.geometry);
-        if (typeof route.distance === "number" && typeof route.duration === "number") {
-          setClientRouteMeta({
-            distanceKm: Math.round((route.distance / 1000) * 100) / 100,
-            etaMinutes: Math.max(1, Math.ceil(route.duration / 60)),
-          });
-        }
-        const steps = (route.legs?.[0]?.steps || []).map((s) => ({
-          instruction: formatOsrmStepInstruction(s),
-          distanceMeters: s.distance ?? 0,
-          durationSeconds: s.duration ?? 0,
-          type: s.maneuver?.type || "continue",
-          modifier: s.maneuver?.modifier,
-        }));
-        setNavSteps(steps);
+        if (cancelled || !data?.routes?.length) return;
+        const parsedOptions: RouteOption[] = data.routes
+          .filter((r) => Boolean(r.geometry))
+          .map((r) => ({
+            geometry: r.geometry as string,
+            distanceKm:
+              typeof r.distance === "number"
+                ? Math.round((r.distance / 1000) * 100) / 100
+                : 0,
+            etaMinutes:
+              typeof r.duration === "number"
+                ? Math.max(1, Math.ceil(r.duration / 60))
+                : 1,
+            steps: (r.legs?.[0]?.steps || []).map((s) => ({
+              instruction: formatOsrmStepInstruction(s),
+              distanceMeters: s.distance ?? 0,
+              durationSeconds: s.duration ?? 0,
+              type: s.maneuver?.type || "continue",
+              modifier: s.maneuver?.modifier,
+            })),
+          }));
+        if (parsedOptions.length === 0) return;
+        setRouteOptions(parsedOptions);
+        setSelectedRouteIdx(0);
+        setClientPolyline(parsedOptions[0].geometry);
+        setClientRouteMeta({
+          distanceKm: parsedOptions[0].distanceKm,
+          etaMinutes: parsedOptions[0].etaMinutes,
+        });
+        setNavSteps(parsedOptions[0].steps);
+        setRerouting(false);
       })
       .catch(() => {
+        setRerouting(false);
         // Keep straight-line fallback if OSRM is unreachable
       });
 
@@ -423,7 +556,60 @@ export default function BookingLiveTracker({
     navigating,
     clientPolyline,
     navSteps.length,
+    routeOptions.length,
+    rerouteNonce,
   ]);
+
+  // Speak turn-by-turn driving voice prompts when navigation is active
+  useEffect(() => {
+    if (!navigating || role !== "artisan" || !voiceEnabled) return;
+    if (navSteps.length === 0) return;
+    const step = navSteps[0];
+    const key = `${selectedRouteIdx}:${step.instruction}:${Math.round(step.distanceMeters / 50)}`;
+    if (lastSpokenKeyRef.current === key) return;
+    const isInitial = lastSpokenKeyRef.current === null;
+    lastSpokenKeyRef.current = key;
+    const prefix = isInitial ? "Starting navigation. " : "";
+    speakPrompt(`${prefix}In ${formatStepDistance(step.distanceMeters)}, ${step.instruction}`);
+  }, [navigating, role, voiceEnabled, navSteps, selectedRouteIdx, speakPrompt]);
+
+  // Auto-recalibrate route if artisan deviates > 60m off the active driving route
+  useEffect(() => {
+    if (!navigating || role !== "artisan" || rerouting) return;
+    const art = snapshot?.artisan;
+    const activePolyline =
+      routeOptions[selectedRouteIdx]?.geometry ||
+      clientPolyline ||
+      snapshot?.encodedPolyline;
+    if (!art || !activePolyline) return;
+
+    const decoded = decodePolyline(activePolyline);
+    if (decoded.length < 2) return;
+    const offRouteMeters = distanceToRouteMeters(art.latitude, art.longitude, decoded);
+    if (offRouteMeters > 60 && Date.now() - lastRerouteAtRef.current > 8000) {
+      triggerRecalibrate("Off route. Recalculating route.");
+    }
+  }, [
+    navigating,
+    role,
+    rerouting,
+    snapshot?.artisan?.latitude,
+    snapshot?.artisan?.longitude,
+    routeOptions,
+    selectedRouteIdx,
+    clientPolyline,
+    snapshot?.encodedPolyline,
+    triggerRecalibrate,
+  ]);
+
+  // Cancel any active speech synthesis on unmount
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   // Render Google Maps (primary) or Leaflet (fallback)
   useEffect(() => {
@@ -443,6 +629,12 @@ export default function BookingLiveTracker({
           mapTypeControl: false,
           streetViewControl: false,
           fullscreenControl: true,
+          zoomControl: true,
+          scrollwheel: true,
+          gestureHandling: "greedy",
+        });
+        gMapRef.current.addListener("dragstart", () => {
+          setFollowUser(false);
         });
         gMapRef.current.addListener("click", (e) => {
           if (!e.latLng) return;
@@ -509,12 +701,41 @@ export default function BookingLiveTracker({
           gArtisanMarkerRef.current.setIcon(artIcon);
         }
 
-        const activePolyline = snapshot.encodedPolyline || clientPolyline;
+        const activePolyline =
+          routeOptions[selectedRouteIdx]?.geometry ||
+          clientPolyline ||
+          snapshot.encodedPolyline;
         const decoded = activePolyline ? decodePolyline(activePolyline) : [];
         const path =
           decoded.length > 1
             ? decoded.map(([lat, lng]) => ({ lat, lng }))
             : [artPos, destPos];
+
+        // Clear and render alternate driving routes in muted slate (Google Maps style)
+        for (const altLine of gAltLinesRef.current) {
+          altLine.setMap(null);
+        }
+        gAltLinesRef.current = [];
+        const bounds = new google.maps.LatLngBounds();
+
+        routeOptions.forEach((opt, idx) => {
+          if (idx === selectedRouteIdx) return;
+          const altDecoded = decodePolyline(opt.geometry);
+          if (altDecoded.length <= 1) return;
+          const altPath = altDecoded.map(([lat, lng]) => ({ lat, lng }));
+          for (const p of altPath) bounds.extend(p);
+          const altLine = new google.maps.Polyline({
+            path: altPath,
+            map,
+            strokeColor: "#64748B",
+            strokeOpacity: 0.75,
+            strokeWeight: 5,
+            clickable: true,
+            zIndex: 5,
+          });
+          altLine.addListener?.("click", () => selectRoute(idx, routeOptions));
+          gAltLinesRef.current.push(altLine);
+        });
 
         const lineIcons = [
           {
@@ -551,10 +772,18 @@ export default function BookingLiveTracker({
           });
         }
 
-        const bounds = new google.maps.LatLngBounds();
         for (const p of path) bounds.extend(p);
-        map.fitBounds(bounds, 50);
-      } else {
+        if (navigating && followUser) {
+          map.panTo?.(artPos);
+          map.setCenter(artPos);
+          if (!hasZoomedNavRef.current) {
+            hasZoomedNavRef.current = true;
+            map.setZoom(17);
+          }
+        } else if (followUser) {
+          map.fitBounds(bounds, 50);
+        }
+      } else if (followUser) {
         map.setCenter(destPos);
       }
     };
@@ -573,6 +802,10 @@ export default function BookingLiveTracker({
           center: [dest.latitude, dest.longitude],
           zoom: 15,
           zoomControl: true,
+          scrollWheelZoom: true,
+        });
+        lMapRef.current.on("dragstart", () => {
+          setFollowUser(false);
         });
         leaflet
           .tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -627,7 +860,10 @@ export default function BookingLiveTracker({
           lArtisanMarkerRef.current.setLatLng([art.latitude, art.longitude]);
         }
 
-        const activePolyline = snapshot.encodedPolyline || clientPolyline;
+        const activePolyline =
+          routeOptions[selectedRouteIdx]?.geometry ||
+          clientPolyline ||
+          snapshot.encodedPolyline;
         const decoded = activePolyline ? decodePolyline(activePolyline) : [];
         const latLngs: L.LatLngExpression[] =
           decoded.length > 1
@@ -636,6 +872,28 @@ export default function BookingLiveTracker({
                 [art.latitude, art.longitude],
                 [dest.latitude, dest.longitude],
               ];
+
+        for (const altLine of lAltLinesRef.current) {
+          altLine.remove();
+        }
+        lAltLinesRef.current = [];
+        const allLatLngs: L.LatLngExpression[] = [...latLngs];
+        routeOptions.forEach((opt, idx) => {
+          if (idx === selectedRouteIdx) return;
+          const altDecoded = decodePolyline(opt.geometry);
+          if (altDecoded.length <= 1) return;
+          allLatLngs.push(...altDecoded);
+          const altLine = leaflet
+            .polyline(altDecoded, {
+              color: "#64748B",
+              weight: 5,
+              opacity: 0.75,
+            })
+            .addTo(map);
+          altLine.on("click", () => selectRoute(idx, routeOptions));
+          lAltLinesRef.current.push(altLine);
+        });
+
         if (!lRouteLineRef.current) {
           lRouteLineRef.current = leaflet
             .polyline(latLngs, {
@@ -651,10 +909,21 @@ export default function BookingLiveTracker({
             color: "#DC2626",
             weight: navigating ? 7 : 6,
             opacity: 0.95,
+            dashArray: decoded.length > 1 ? undefined : "6 6",
           });
         }
-        map.fitBounds(leaflet.latLngBounds(latLngs), { padding: [45, 45], maxZoom: 16 });
-      } else {
+        lRouteLineRef.current.bringToFront();
+        if (navigating && followUser) {
+          if (!hasZoomedNavRef.current) {
+            hasZoomedNavRef.current = true;
+            map.setView([art.latitude, art.longitude], 17);
+          } else {
+            map.panTo([art.latitude, art.longitude]);
+          }
+        } else if (followUser) {
+          map.fitBounds(leaflet.latLngBounds(allLatLngs), { padding: [45, 45], maxZoom: 16 });
+        }
+      } else if (followUser) {
         map.setView([dest.latitude, dest.longitude], 15);
       }
     };
@@ -673,7 +942,7 @@ export default function BookingLiveTracker({
     return () => {
       cancelled = true;
     };
-  }, [mapType, role, sendLocationPayload, snapshot, usingGoogleMaps, clientPolyline, navigating]);
+  }, [mapType, role, sendLocationPayload, snapshot, usingGoogleMaps, clientPolyline, navigating, routeOptions, selectedRouteIdx, selectRoute, followUser]);
 
   useEffect(() => {
     return () => {
@@ -763,7 +1032,17 @@ export default function BookingLiveTracker({
               onClick={() => {
                 setNavigating((prev) => {
                   const next = !prev;
-                  if (next) setSharingGps(true);
+                  if (next) {
+                    setSharingGps(true);
+                    setFollowUser(true);
+                    hasZoomedNavRef.current = false;
+                    lastSpokenKeyRef.current = null;
+                  } else {
+                    setRerouting(false);
+                    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+                      window.speechSynthesis.cancel();
+                    }
+                  }
                   return next;
                 });
               }}
@@ -825,7 +1104,7 @@ export default function BookingLiveTracker({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[11px] uppercase tracking-wide text-emerald-300 font-bold">
-                Turn-by-Turn Navigation Active
+                {rerouting ? "Recalibrating Route..." : "Turn-by-Turn Navigation Active"}
               </div>
               <div className="text-sm sm:text-base font-bold truncate mt-0.5">
                 {navSteps[0]?.instruction ||
@@ -844,16 +1123,73 @@ export default function BookingLiveTracker({
                 </div>
               )}
             </div>
-            {navSteps.length > 1 && (
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
               <button
                 type="button"
-                onClick={() => setShowAllSteps((v) => !v)}
-                className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold shrink-0 cursor-pointer"
+                onClick={() => {
+                  setVoiceEnabled((v) => {
+                    const next = !v;
+                    if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+                      window.speechSynthesis.cancel();
+                    }
+                    return next;
+                  });
+                }}
+                className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold cursor-pointer"
               >
-                {showAllSteps ? "Hide steps" : `Steps (${navSteps.length})`}
+                {voiceEnabled ? "Voice On" : "Muted"}
               </button>
-            )}
+              {snapshot.artisan && (
+                <button
+                  type="button"
+                  onClick={() => triggerRecalibrate("Recalculating route.")}
+                  className="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold cursor-pointer"
+                >
+                  Recalibrate
+                </button>
+              )}
+              {!followUser && snapshot.artisan && (
+                <button
+                  type="button"
+                  onClick={handleRecenter}
+                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Re-center
+                </button>
+              )}
+              {navSteps.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSteps((v) => !v)}
+                  className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-semibold cursor-pointer"
+                >
+                  {showAllSteps ? "Hide steps" : `Steps (${navSteps.length})`}
+                </button>
+              )}
+            </div>
           </div>
+
+          {routeOptions.length > 1 && (
+            <div className="flex items-center gap-2 flex-wrap pt-1">
+              {routeOptions.map((opt, idx) => {
+                const isSelected = idx === selectedRouteIdx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => selectRoute(idx)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? "bg-red-600 text-white"
+                        : "bg-white/15 text-blue-100 hover:bg-white/25"
+                    }`}
+                  >
+                    {idx === 0 ? "Fastest" : `Alt ${idx}`} · {opt.distanceKm} km ({opt.etaMinutes} min)
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {showAllSteps && navSteps.length > 0 && (
             <ol className="max-h-40 overflow-y-auto space-y-1.5 pt-2 border-t border-white/15 text-xs">
@@ -872,10 +1208,37 @@ export default function BookingLiveTracker({
         </div>
       )}
 
-      <div
-        ref={mapContainerRef}
-        className="w-full h-72 sm:h-80 rounded-2xl border border-neutral-200 overflow-hidden z-0"
-      />
+      <div className="relative w-full h-72 sm:h-80 rounded-2xl border border-neutral-200 overflow-hidden z-0">
+        <div ref={mapContainerRef} className="w-full h-full" />
+        <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5">
+          {snapshot.artisan && (
+            <button
+              type="button"
+              onClick={handleRecenter}
+              title="Re-center on my location"
+              className="w-9 h-9 rounded-xl bg-white/95 hover:bg-white text-[#001B40] border border-neutral-200 shadow-sm flex items-center justify-center text-sm font-bold cursor-pointer"
+            >
+              ⌖
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => handleZoom(1)}
+            title="Zoom in"
+            className="w-9 h-9 rounded-xl bg-white/95 hover:bg-white text-neutral-800 border border-neutral-200 shadow-sm flex items-center justify-center text-base font-bold cursor-pointer"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={() => handleZoom(-1)}
+            title="Zoom out"
+            className="w-9 h-9 rounded-xl bg-white/95 hover:bg-white text-neutral-800 border border-neutral-200 shadow-sm flex items-center justify-center text-base font-bold cursor-pointer"
+          >
+            −
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

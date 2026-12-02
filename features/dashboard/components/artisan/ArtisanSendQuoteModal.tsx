@@ -2,10 +2,12 @@
 
 import React, { useState } from "react";
 import toast from "react-hot-toast";
+import { submitArtisanOfferApi } from "@/lib/api/artisan";
 
 interface ArtisanSendQuoteModalProps {
   isOpen: boolean;
   onClose: () => void;
+  quoteId?: string;
   jobTitle?: string;
   customerName?: string;
   onQuoteSent?: () => void;
@@ -14,12 +16,13 @@ interface ArtisanSendQuoteModalProps {
 export function ArtisanSendQuoteModal({
   isOpen,
   onClose,
-  jobTitle = "Kitchen Plumbing Repair",
-  customerName = "Daniel C.",
+  quoteId,
+  jobTitle = "Service Request",
+  customerName = "Customer",
   onQuoteSent,
 }: ArtisanSendQuoteModalProps) {
-  const [labourFee, setLabourFee] = useState("25000");
-  const [materialsFee, setMaterialsFee] = useState("10000");
+  const [labourFee, setLabourFee] = useState("");
+  const [materialsFee, setMaterialsFee] = useState("0");
   const [estimatedDuration, setEstimatedDuration] = useState("1 day");
   const [notes, setNotes] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -28,23 +31,47 @@ export function ArtisanSendQuoteModal({
 
   const totalFee = (Number(labourFee) || 0) + (Number(materialsFee) || 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!labourFee) {
-      toast.error("Please enter your labour fee");
+    const labourNum = Number(labourFee);
+    const materialsNum = Number(materialsFee) || 0;
+    if (!labourFee || Number.isNaN(labourNum) || labourNum <= 0) {
+      toast.error("Please enter a valid labour fee");
+      return;
+    }
+    if (!quoteId) {
+      toast.error("Quote reference is missing");
       return;
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    try {
+      const now = new Date();
+      const visitStart = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
+      const visitEnd = new Date(now.getTime() + 6 * 60 * 60 * 1000).toISOString();
+      await submitArtisanOfferApi(quoteId, {
+        labour: Math.round(labourNum * 100),
+        materials:
+          materialsNum > 0
+            ? [{ name: "Materials", amount: Math.round(materialsNum * 100), supplier: "ARTISAN" }]
+            : [],
+        durationDays: parseInt(estimatedDuration, 10) || 1,
+        warrantyDays: 21,
+        visitStart,
+        visitEnd,
+        scope: notes.trim() || `${jobTitle} (${estimatedDuration})`,
+      });
       toast.success(`Quote of ₦${totalFee.toLocaleString("en-NG")} sent to ${customerName}!`, {
         icon: "📨",
         duration: 4000,
       });
       onQuoteSent?.();
       onClose();
-    }, 1200);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to send quote.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (

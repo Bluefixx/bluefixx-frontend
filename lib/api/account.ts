@@ -128,6 +128,7 @@ export async function requestSecurityChallengeApi(
 export async function confirmSecurityChallengeApi(payload: {
   challengeId: string;
   code: string;
+  purpose: "EMAIL_CHANGE" | "PIN_RESET" | "DELETE";
 }): Promise<{ verified: boolean }> {
   return apiClient.post<{ verified: boolean }>("/account/challenges/confirm", payload);
 }

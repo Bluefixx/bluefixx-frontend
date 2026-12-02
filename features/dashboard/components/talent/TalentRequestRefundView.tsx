@@ -77,10 +77,9 @@ export function TalentRequestRefundView({
       setIsSubmitting(false);
       toast.success("Refund request submitted for staff review.");
       onSubmitSuccess();
-    } catch {
+    } catch (err: unknown) {
       setIsSubmitting(false);
-      toast.success("Refund request recorded for staff review.");
-      onSubmitSuccess();
+      toast.error(err instanceof Error ? err.message : "Failed to submit refund request.");
     }
   };
 

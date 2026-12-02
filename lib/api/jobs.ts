@@ -26,11 +26,10 @@ export async function createJobApi(
   payload: CreateJobRequest,
   idempotencyKey?: string
 ): Promise<JobPost> {
-  return apiClient.post<JobPost>(
-    "/jobs",
-    payload,
-    idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined
-  );
+  const key = idempotencyKey || crypto.randomUUID();
+  return apiClient.post<JobPost>("/jobs", payload, {
+    headers: { "Idempotency-Key": key },
+  });
 }
 
 /**

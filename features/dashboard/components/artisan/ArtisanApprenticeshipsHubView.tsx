@@ -251,7 +251,7 @@ export function ArtisanApprenticeshipsHubView({
             <div className="flex items-center gap-2.5">
               {(() => {
                 const matchedProg = programs.find(
-                  (p) => p.title === selectedProgrammeForApplicants
+                  (p) => p.id === selectedProgrammeForApplicants.id
                 );
                 return matchedProg ? (
                   <button

@@ -50,7 +50,7 @@ function SettingsPageContent() {
     fullName: user?.fullName || (isArtisan ? "Artisan User" : "Customer User"),
     email: user?.email || "",
     phone: user?.phone || "",
-    location: locationName || "Lagos, Nigeria",
+    location: locationName || "Location not set",
     avatarUrl: user?.avatarUrl,
   });
 

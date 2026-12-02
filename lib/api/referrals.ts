@@ -21,8 +21,8 @@ export async function getReferralHistoryApi(params?: {
 /**
  * Claim pending referral rewards into user's wallet
  */
-export async function claimReferralRewardApi(payload?: {
-  code?: string;
+export async function claimReferralRewardApi(payload: {
+  code: string;
   purpose?: "BOOKING" | "TRAINING";
 }): Promise<{
   claimedKobo?: number;
@@ -30,6 +30,6 @@ export async function claimReferralRewardApi(payload?: {
 }> {
   return apiClient.post<{ claimedKobo?: number; message?: string }>(
     "/account/referrals/claim",
-    payload || {}
+    payload
   );
 }

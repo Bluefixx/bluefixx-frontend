@@ -44,7 +44,7 @@ export interface BackendFinanceOverviewResponse {
 export interface GetAdminTransactionsParams {
   q?: string;
   status?: "PENDING" | "SUCCEEDED" | "FAILED" | "REVERSED" | string;
-  method?: "PAYSTACK" | "WALLET" | string;
+  method?: "PAYSTACK" | "WALLET" | "ESCROWPAY" | string;
   from?: string; // ISO 8601
   to?: string;   // ISO 8601
   limit?: number;
@@ -250,10 +250,13 @@ export interface BackendCommissionPolicy {
 // ============================================================================
 
 export function mapBackendTransactionToAdminTransaction(item: BackendTransactionItem): AdminTransaction {
+  const rawItem = item as any;
   const grossKobo = typeof item.grossKobo === "string" ? parseInt(item.grossKobo, 10) : (item.grossKobo || 0);
-  const feeKobo = typeof item.feeKobo === "string" ? parseInt(item.feeKobo, 10) : (item.feeKobo || 0);
-  const workerKobo = item.workerShareKobo
-    ? (typeof item.workerShareKobo === "string" ? parseInt(item.workerShareKobo, 10) : item.workerShareKobo)
+  const rawFee = rawItem.platformFeeKobo ?? item.feeKobo ?? 0;
+  const feeKobo = typeof rawFee === "string" ? parseInt(rawFee, 10) : rawFee;
+  const rawWorker = rawItem.workerEarningsKobo ?? item.workerShareKobo;
+  const workerKobo = rawWorker != null
+    ? (typeof rawWorker === "string" ? parseInt(rawWorker, 10) : rawWorker)
     : grossKobo - feeKobo;
 
   // Map Payment status
@@ -294,8 +297,10 @@ export function mapBackendTransactionToAdminTransaction(item: BackendTransaction
       })
     : "Recently";
 
+  const tradeName = (item as any).trade || item.worker?.trade || item.job?.trade || "General Trade";
+
   return {
-    id: item.id || item.paymentId || "tx-001",
+    id: (item as any).transactionId || item.id || item.paymentId || "tx-001",
     customer: {
       id: item.customer?.id || "",
       code: custCode,
@@ -307,13 +312,13 @@ export function mapBackendTransactionToAdminTransaction(item: BackendTransaction
       code: workerCode,
       name: workerName,
       avatarUrl: item.worker?.avatarUrl,
-      trade: item.worker?.trade || item.job?.trade || "General Trade",
+      trade: tradeName,
     },
     job: {
-      id: item.job?.id || item.id,
+      id: (item as any).bookingId || item.job?.id || item.id,
       title: item.job?.title || "Marketplace Job",
-      trade: item.job?.trade || "General Trade",
-      location: item.job?.location || "Lagos, Nigeria",
+      trade: tradeName,
+      location: item.job?.location || "Confirmed location",
       deliveryStatus: item.job?.deliveryStatus || "IN_PROGRESS",
     },
     grossAmount: Math.round(grossKobo / 100),
@@ -360,8 +365,11 @@ export function mapBackendTransactionToAdminTransaction(item: BackendTransaction
 }
 
 export function mapBackendWithdrawalToAdminWithdrawal(item: BackendWithdrawalItem): AdminWithdrawal {
-  const amountKobo =
-    typeof item.amountKobo === "string" ? parseInt(item.amountKobo, 10) : (item.amountKobo || 0);
+  const raw = item as any;
+  const rawAmount = item.amountKobo ?? raw.amount ?? 0;
+  const amountKobo = typeof rawAmount === "string" ? parseInt(rawAmount, 10) : rawAmount;
+  const workerObj = item.worker || raw.userIdRecord;
+  const bankObj = item.bankDetails || raw.bankIdRecord;
 
   let assignedAdminName = "Unassigned";
   if (item.assignedAdmin) {
@@ -388,30 +396,38 @@ export function mapBackendWithdrawalToAdminWithdrawal(item: BackendWithdrawalIte
     status = "REJECTED";
   }
 
-  const requestedAtFormatted = item.requestedAt
-    ? new Date(item.requestedAt).toLocaleDateString("en-GB", {
+  const rawDate = item.requestedAt || raw.createdAt;
+  const requestedAtFormatted = rawDate
+    ? new Date(rawDate).toLocaleDateString("en-GB", {
         day: "numeric",
         month: "short",
         year: "numeric",
       })
     : "Recently";
 
+  const maskedAcct =
+    bankObj?.accountNumberMasked ||
+    bankObj?.accountNumber ||
+    (bankObj?.last4 ? `•••• ${bankObj.last4}` : "—");
+
   return {
     id: item.id,
     worker: {
-      id: item.worker?.id || "",
-      code: item.worker?.code || `W-${(item.worker?.id || "0000").slice(0, 5).toUpperCase()}`,
-      name: item.worker?.fullName || item.worker?.name || "Worker",
-      avatarUrl: item.worker?.avatarUrl,
-      trade: item.worker?.trade || "General Artisan",
+      id: workerObj?.id || raw.userId || "",
+      code: workerObj?.code || `W-${(workerObj?.id || raw.userId || "0000").slice(0, 5).toUpperCase()}`,
+      name: workerObj?.fullName || workerObj?.name || "Worker",
+      avatarUrl: workerObj?.avatarUrl,
+      trade: workerObj?.trade || "Artisan",
     },
     amount: Math.round(amountKobo / 100),
     requestedAt: requestedAtFormatted,
     destinationBank: {
-      bankName: item.bankDetails?.bankName || "Access Bank Nigeria",
-      accountNumber: item.bankDetails?.accountNumberMasked || item.bankDetails?.accountNumber || "••• 4821",
-      accountName: item.bankDetails?.accountName || item.worker?.fullName || "Verified Worker",
-      nameMatchStatus: item.bankDetails?.nameMatchStatus || "MATCH",
+      bankName: bankObj?.bankName || bankObj?.bankCode || "Bank Account",
+      accountNumber: maskedAcct,
+      accountName: bankObj?.verifiedName || bankObj?.accountName || workerObj?.fullName || "Account Holder",
+      nameMatchStatus:
+        bankObj?.nameMatchStatus ||
+        (bankObj?.ownershipStatus === "MISMATCH" ? "MISMATCH" : "MATCH"),
     },
     status,
     assignedAdmin: assignedAdminName,
@@ -420,8 +436,8 @@ export function mapBackendWithdrawalToAdminWithdrawal(item: BackendWithdrawalIte
 }
 
 export function mapBackendRefundToAdminRefund(item: BackendRefundItem): AdminRefund {
-  const amountKobo =
-    typeof item.amountKobo === "string" ? parseInt(item.amountKobo, 10) : (item.amountKobo || 0);
+  const rawAmount = item.amountKobo ?? (item as any).amount ?? 0;
+  const amountKobo = typeof rawAmount === "string" ? parseInt(rawAmount, 10) : rawAmount;
 
   let adminName = "Admin";
   if (item.assignedAdmin) {
@@ -473,8 +489,8 @@ export function mapBackendRefundToAdminRefund(item: BackendRefundItem): AdminRef
 }
 
 export function mapBackendWalletActivityToLedgerEntry(item: BackendWalletActivityItem): WalletLedgerEntry {
-  const amountKobo =
-    typeof item.amountKobo === "string" ? parseInt(item.amountKobo, 10) : (item.amountKobo || 0);
+  const rawAmount = item.amountKobo ?? (item as any).amount ?? 0;
+  const amountKobo = typeof rawAmount === "string" ? parseInt(rawAmount, 10) : rawAmount;
 
   const rawType = (item.type || "").toLowerCase();
   let type: WalletLedgerEntry["type"] = "Escrow credit";
@@ -800,7 +816,7 @@ export async function getAdminCommissionPolicyApi(): Promise<BackendCommissionPo
 export async function patchAdminCommissionPolicyApi(payload: {
   standardBasisPoints: number;
   categoryOverrides: Array<{ tradeId: string; basisPoints: number }>;
-  withdrawal?: {
+  withdrawal: {
     enabled: boolean;
     minimum: number;
     maximum: number;

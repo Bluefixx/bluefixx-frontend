@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import {
+  getArtisanEnrollmentsApi,
   getArtisanEnrollmentCertificateApi,
   updateApprenticeProgressApi,
   submitApprenticeRecommendationApi,
@@ -34,15 +35,42 @@ export function ArtisanApprenticeProgressView({
   onBackToDashboard,
   onOpenMessage,
 }: ArtisanApprenticeProgressViewProps) {
-  const [milestones, setMilestones] = useState<MilestoneItem[]>([
-    { id: "m-1", title: "Orientation", completed: true },
-    { id: "m-2", title: "Workshop Safety", completed: true },
-    { id: "m-3", title: "Basic Tools", completed: true },
-    { id: "m-4", title: "Welding Fundamentals", completed: true },
-    { id: "m-5", title: "Advanced Welding", completed: false, active: true },
-    { id: "m-6", title: "Final Practical", completed: false },
-    { id: "m-7", title: "Completion", completed: false },
-  ]);
+  const [resolvedEnrollmentId, setResolvedEnrollmentId] = useState<string | undefined>(enrollmentId);
+  const [resolvedApprenticeName, setResolvedApprenticeName] = useState<string>(apprenticeName);
+  const [resolvedTradeTitle, setResolvedTradeTitle] = useState<string>(tradeTitle);
+  const [recommendationText, setRecommendationText] = useState<string>("");
+  const [milestones, setMilestones] = useState<MilestoneItem[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    getArtisanEnrollmentsApi()
+      .then((list) => {
+        if (!mounted || !Array.isArray(list) || list.length === 0) return;
+        const match = (enrollmentId ? list.find((e) => e.id === enrollmentId) : list[0]) as any;
+        if (!match) return;
+        setResolvedEnrollmentId(match.id);
+        if (match.talent?.fullName || match.apprenticeName) {
+          setResolvedApprenticeName(match.talent?.fullName || match.apprenticeName);
+        }
+        if (match.program?.title || match.programTitle) {
+          setResolvedTradeTitle(match.program?.title || match.programTitle);
+        }
+        if (Array.isArray(match.milestones)) {
+          setMilestones(
+            match.milestones.map((m: any) => ({
+              id: m.id,
+              title: m.title,
+              completed: m.status === "CONFIRMED" || m.status === "RELEASED",
+              active: m.status === "SUBMITTED",
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [enrollmentId]);
 
   const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
   const [isDetailedConfirmModalOpen, setIsDetailedConfirmModalOpen] = useState(false);
@@ -342,19 +370,32 @@ export function ArtisanApprenticeProgressView({
             ) : (
               /* Recommendation Variant (Screenshot 1 Right) */
               <>
+                <textarea
+                  rows={3}
+                  value={recommendationText}
+                  onChange={(e) => setRecommendationText(e.target.value)}
+                  placeholder={`Write your recommendation for ${resolvedApprenticeName}...`}
+                  className="w-full p-3 rounded-xl border border-neutral-200 text-xs text-neutral-800 placeholder:text-neutral-400 focus:outline-hidden focus:border-[#001B40] resize-none"
+                />
                 <button
                   type="button"
                   onClick={async () => {
-                    if (!enrollmentId) {
+                    const targetId = resolvedEnrollmentId || enrollmentId;
+                    if (!targetId) {
                       toast.error("Enrollment ID is required.");
+                      return;
+                    }
+                    if (recommendationText.trim().length < 5) {
+                      toast.error("Please write a short recommendation before submitting.");
                       return;
                     }
                     try {
                       await submitApprenticeRecommendationApi(
-                        enrollmentId,
-                        `${apprenticeName} demonstrated strong technical skills and professionalism.`
+                        targetId,
+                        recommendationText.trim()
                       );
-                      toast.success(`Recommendation submitted for ${apprenticeName}!`);
+                      toast.success(`Recommendation submitted for ${resolvedApprenticeName}!`);
+                      setRecommendationText("");
                       setHasRecommended(false);
                     } catch (err: unknown) {
                       toast.error(err instanceof Error ? err.message : "Failed to submit recommendation.");
@@ -362,7 +403,7 @@ export function ArtisanApprenticeProgressView({
                   }}
                   className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer"
                 >
-                  Recommend {apprenticeName}
+                  Recommend {resolvedApprenticeName}
                 </button>
                 <button
                   type="button"

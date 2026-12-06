@@ -204,7 +204,7 @@ export type RejectedStep = "details" | "identity" | "trades" | "pricing" | "port
 export interface ApproveArtisanPayload {
   approve: true;
   note?: string;
-  verifiedLegalName: string;
+  verifiedLegalName?: string;
 }
 
 export interface RejectArtisanPayload {
@@ -289,7 +289,7 @@ export function mapQueueItemToVerificationCase(
 
   // Generate placeholder documents from doc counts if list not expanded in queue
   const docs: VerificationDocument[] = [];
-  if (item.identityDocCount && item.identityDocCount > 0) {
+  if ((item.identityDocCount ?? (item as any).identityDocumentCount ?? 0) > 0) {
     docs.push({
       id: `doc-nin-${item.artisanId}`,
       type: "NIN",
@@ -299,7 +299,7 @@ export function mapQueueItemToVerificationCase(
       submittedAt: item.submittedAt,
     });
   }
-  if (item.portfolioDocCount && item.portfolioDocCount > 0) {
+  if ((item.portfolioDocCount ?? (item as any).portfolioDocumentCount ?? 0) > 0) {
     docs.push({
       id: `doc-port-${item.artisanId}`,
       type: "PORTFOLIO",
@@ -342,13 +342,15 @@ export function mapQueueItemToVerificationCase(
       email,
       trade: primaryTrade,
       location,
-      address: workerObj.address || location,
-      experienceYears: workerObj.experienceYears ?? 3,
-      registeredDate: workerObj.registeredDate || formattedDate,
-      jobsCompleted: workerObj.jobsCompleted ?? 0,
-      rating: workerObj.rating ?? 5.0,
+      address: workerObj.address || (workerObj as any).area || location,
+      experienceYears: (workerObj as any).yearsExperience ?? workerObj.experienceYears ?? 0,
+      registeredDate: (workerObj as any).registeredAt || workerObj.registeredDate || formattedDate,
+      jobsCompleted: (workerObj as any).completedJobs ?? workerObj.jobsCompleted ?? 0,
+      rating: workerObj.rating ?? 0,
       lifetimeEarnings: workerObj.lifetimeEarningsKobo
         ? Math.round(workerObj.lifetimeEarningsKobo / 100)
+        : (workerObj as any).availableBalanceKobo
+        ? Math.round(Number((workerObj as any).availableBalanceKobo) / 100)
         : 0,
     },
     status: mapBackendApprovalToCaseStatus(item.approval),
@@ -461,10 +463,11 @@ export function mapDetailToVerificationCase(
     }
   }
 
-  const history = (detail.activityHistory || []).map((h) => ({
-    date: h.date,
-    event: h.event,
-    author: h.author || "Admin",
+  const rawHistory = (detail as any).history ?? detail.activityHistory ?? [];
+  const history = rawHistory.map((h: any) => ({
+    date: h.date || (h.createdAt ? new Date(h.createdAt).toLocaleDateString("en-GB") : formattedDate),
+    event: h.event || h.action || h.note || "Updated",
+    author: h.author || h.actor || "Admin",
   }));
 
   if (history.length === 0) {
@@ -605,9 +608,16 @@ export async function reviewArtisanDecisionApi(
   artisanId: string,
   payload: ReviewArtisanPayload
 ): Promise<{ message: string }> {
+  const body = payload.approve
+    ? {
+        approve: true,
+        note: payload.note?.trim() || "Verified and approved by admin",
+        ...(payload.verifiedLegalName ? { verifiedLegalName: payload.verifiedLegalName } : {}),
+      }
+    : payload;
   return apiClient.post<{ message: string }>(
     `/admin/artisans/${encodeURIComponent(artisanId)}/review`,
-    payload
+    body
   );
 }
 
@@ -618,9 +628,21 @@ export async function reviewArtisanDecisionApi(
 export async function bulkReviewArtisansApi(payload: {
   artisanIds: string[];
   approve: boolean;
+  note?: string;
   feedback?: string;
-}): Promise<{ processed: number }> {
-  return apiClient.post<{ processed: number }>("/admin/artisans/bulk-review", payload);
+  rejectedSteps?: RejectedStep[];
+}): Promise<{ succeeded?: string[]; failed?: unknown[]; processed?: number }> {
+  const body = {
+    artisanIds: payload.artisanIds,
+    approve: payload.approve,
+    ...((payload.note ?? payload.feedback)
+      ? { note: (payload.note ?? payload.feedback)?.trim() }
+      : payload.approve
+      ? { note: "Bulk approved by admin" }
+      : {}),
+    ...(payload.rejectedSteps ? { rejectedSteps: payload.rejectedSteps } : {}),
+  };
+  return apiClient.post("/admin/artisans/bulk-review", body);
 }
 
 export { getMediaUrlApi };

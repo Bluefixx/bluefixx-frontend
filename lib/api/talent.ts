@@ -257,13 +257,23 @@ export async function requestTalentRefundApi(
   );
 }
 
+export interface TalentEnrollmentDocumentItem {
+  id: string;
+  title: string;
+  kind: "SYLLABUS" | "SAFETY_RULES" | "RECEIPT" | string;
+  downloadPath: string;
+}
+
 /**
  * List available documents for a training enrollment (syllabus, rules, receipt)
  */
-export async function getTalentEnrollmentDocumentsApi(enrollmentId: string): Promise<{
-  items: Array<{ type: string; name: string; size?: string; available?: boolean }>;
-}> {
-  return apiClient.get(`/talent/enrollments/${enrollmentId}/documents`);
+export async function getTalentEnrollmentDocumentsApi(
+  enrollmentId: string
+): Promise<TalentEnrollmentDocumentItem[]> {
+  const res = await apiClient.get<
+    TalentEnrollmentDocumentItem[] | { items: TalentEnrollmentDocumentItem[] }
+  >(`/talent/enrollments/${enrollmentId}/documents`);
+  return Array.isArray(res) ? res : res?.items ?? [];
 }
 
 /**

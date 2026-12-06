@@ -12,6 +12,7 @@ import {
 } from "@/lib/api/talent";
 import { TalentConversation } from "@/types/talent";
 import { getSocket, emitWithAck } from "@/lib/realtime/socket";
+import { uploadMediaFile } from "@/lib/api/media";
 
 interface MessageItem {
   id: string;
@@ -57,6 +58,9 @@ export function TalentMessagesView({
 }: TalentMessagesViewProps) {
   const { user } = useAuth();
   const [isLockedOfferOpen, setIsLockedOfferOpen] = useState(false);
+  const [programDetail, setProgramDetail] = useState<any | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [newMessage, setNewMessage] = useState("");
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [conversations, setConversations] = useState<TalentConversation[]>([]);
@@ -116,7 +120,7 @@ export function TalentMessagesView({
       isMounted = false;
       if (socket) socket.off("notification", onNotif);
     };
-  }, []);
+  }, [programId]);
 
   // Load the message history for the selected conversation.
   useEffect(() => {
@@ -258,8 +262,31 @@ export function TalentMessagesView({
     }
   };
 
+  useEffect(() => {
+    if (!isLockedOfferOpen || !activeProgramId) return;
+    let mounted = true;
+    getTalentProgramByIdApi(activeProgramId)
+      .then((d) => {
+        if (mounted) setProgramDetail(d);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [isLockedOfferOpen, activeProgramId]);
+
   // Locked Offer View (Matching Figma Screenshot 4 Top Left)
   if (isLockedOfferOpen) {
+    const feeNaira = programDetail?.fee
+      ? `₦${Math.round(Number(programDetail.fee) / 100).toLocaleString()}`
+      : "—";
+    const durationLabel = programDetail?.durationWeeks
+      ? `${programDetail.durationWeeks} weeks`
+      : programDetail?.durationMonths
+      ? `${programDetail.durationMonths} months`
+      : "As agreed";
+    const scheduleLabel = programDetail?.schedule || "Mon - Sat · Workshop hours";
+
     return (
       <div className="space-y-6 max-w-4xl mx-auto pb-16 select-none animate-in fade-in duration-200">
         <button
@@ -292,7 +319,7 @@ export function TalentMessagesView({
                 Programme fee
               </span>
               <span className="font-heading font-extrabold text-2xl sm:text-3xl text-white">
-                ₦150,000
+                {feeNaira}
               </span>
             </div>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
@@ -325,11 +352,11 @@ export function TalentMessagesView({
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="text-neutral-600">Duration</span>
-                <span className="font-semibold text-neutral-800">3 months</span>
+                <span className="font-semibold text-neutral-800">{durationLabel}</span>
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="text-neutral-600">Schedule</span>
-                <span className="font-semibold text-neutral-800">Mon - Sat · 8:00am - 5:00pm</span>
+                <span className="font-semibold text-neutral-800">{scheduleLabel}</span>
               </div>
             </div>
           </div>
@@ -341,7 +368,7 @@ export function TalentMessagesView({
           </div>
 
           <p className="font-sans text-[11px] text-neutral-400 text-center leading-relaxed">
-            Terms agreed and locked. Your place is held once your ₦150,000 fee is paid into escrow.
+            Terms agreed and locked. Your place is held once your {feeNaira} fee is paid into escrow.
           </p>
 
           <button
@@ -383,6 +410,8 @@ export function TalentMessagesView({
             </svg>
             <input
               type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search conversations"
               className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs focus:border-[#001B40] focus:outline-hidden text-neutral-800 placeholder-neutral-400 transition-colors"
             />
@@ -402,7 +431,19 @@ export function TalentMessagesView({
               </div>
             )}
 
-            {conversations.map((conv) => {
+            {conversations
+              .filter((conv) => {
+                if (!searchQuery.trim()) return true;
+                const q = searchQuery.toLowerCase();
+                const name = (
+                  conv.peer?.fullName ||
+                  conv.participant?.fullName ||
+                  conv.programTitle ||
+                  ""
+                ).toLowerCase();
+                return name.includes(q) || (conv.programTitle || "").toLowerCase().includes(q);
+              })
+              .map((conv) => {
               const name =
                 conv.peer?.fullName || conv.participant?.fullName || conv.programTitle || "Programme conversation";
               const isSelected = conv.programId === activeProgramId;
@@ -571,8 +612,42 @@ export function TalentMessagesView({
             onSubmit={handleSendMessage}
             className="p-4 border-t border-neutral-100 flex items-center gap-3 bg-white"
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,.pdf,.doc,.docx"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (!file || !activeProgramId) return;
+                try {
+                  const clientId = crypto.randomUUID();
+                  const res = await uploadMediaFile(file, "CHAT");
+                  await sendProgramMessageApi(activeProgramId, {
+                    text: file.name,
+                    mediaIds: [res.id],
+                    clientId,
+                  });
+                  setMessagesList((prev) => [
+                    ...prev,
+                    {
+                      id: clientId,
+                      clientId,
+                      sender: "talent",
+                      text: file.name,
+                      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                    },
+                  ]);
+                  toast.success("Attachment sent");
+                } catch {
+                  toast.error("Failed to send attachment");
+                }
+              }}
+            />
             <button
               type="button"
+              onClick={() => fileInputRef.current?.click()}
               className="p-2.5 rounded-xl hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700 transition-colors cursor-pointer"
               title="Attach media or project file"
             >

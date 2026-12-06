@@ -36,6 +36,8 @@ function TalentApplicationDetailContent() {
         setApplication(found);
         if (found.status === "ACCEPTED") {
           setState("accepted");
+        } else if (found.status === "ENROLLED") {
+          router.replace("/talent/enrollments");
         } else if (
           found.status === "DECLINED" ||
           found.status === "WITHDRAWN" ||

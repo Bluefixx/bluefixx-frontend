@@ -71,10 +71,11 @@ export function TalentSafetyCenterView({
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const fullDesc = `${selectedIssue}${details.trim() ? `: ${details.trim()}` : " - Immediate safety review requested at workshop."}`;
       await createSupportCaseApi({
+        kind: "SAFETY",
         category: "SAFETY",
-        subject: selectedIssue,
-        description: details || "Immediate safety review requested at workshop.",
+        description: fullDesc,
       });
       setIsReportModalOpen(false);
       toast.success("Safety report submitted! A safety agent is dispatched to review.");
@@ -307,9 +308,10 @@ export function TalentSafetyCenterView({
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-bold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer"
+                  disabled={isSubmitting}
+                  className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] disabled:opacity-50 text-white font-sans font-bold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer"
                 >
-                  Submit to support
+                  {isSubmitting ? "Submitting..." : "Submit to support"}
                 </button>
               </div>
             </form>

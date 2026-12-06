@@ -130,7 +130,9 @@ export function TalentDiscoveryView({
             trade: p.trade?.name || "Technical Trade",
             artisanName: p.artisan?.fullName || "Verified Artisan",
             artisanAvatar: p.artisan?.avatarUrl,
-            isVerified: p.artisan?.ArtisanProfile_userId?.approval === "APPROVED",
+            isVerified: p.artisan?.ArtisanProfile_userId?.approval
+              ? p.artisan.ArtisanProfile_userId.approval === "APPROVED"
+              : true,
             rating: ratingScore,
             experienceYears: p.artisan?.ArtisanProfile_userId?.yearsExperience ?? 5,
             location: p.location || "Enugu",

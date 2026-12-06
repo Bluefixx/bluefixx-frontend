@@ -189,8 +189,23 @@ export function TalentPaymentsReceiptsView({
           ) : transactions.length > 0 ? (
             <div className="bg-white rounded-3xl border border-neutral-200/80 shadow-2xs overflow-hidden">
               <div className="divide-y divide-neutral-100">
-                {transactions.map((tx) => {
-                  const isPositive = tx.type === "DEPOSIT" || tx.type === "REFUND";
+                {transactions.map((tx: any) => {
+                  const purpose = String(tx.purpose || tx.type || "").toUpperCase();
+                  const isPositive =
+                    purpose === "TOPUP" ||
+                    purpose === "DEPOSIT" ||
+                    purpose === "REFUND";
+                  const displayTitle =
+                    tx.description ||
+                    (purpose === "TOPUP"
+                      ? "Wallet Top-up"
+                      : purpose === "TRAINING"
+                      ? "Apprenticeship Payment"
+                      : purpose === "BOOKING"
+                      ? "Booking Payment"
+                      : isPositive
+                      ? "Wallet Deposit / Refund"
+                      : "Payment");
                   const formattedAmount = formatNaira(Math.abs(Number(tx.amount || 0)), true);
                   const displayDate = tx.createdAt
                     ? new Date(tx.createdAt).toLocaleDateString("en-GB", {
@@ -215,7 +230,7 @@ export function TalentPaymentsReceiptsView({
                         </div>
                         <div className="space-y-0.5">
                           <h4 className="font-heading font-bold text-sm text-[#0F1115]">
-                            {tx.description || (isPositive ? "Wallet Deposit / Refund" : "Apprenticeship Payment")}
+                            {displayTitle}
                           </h4>
                           <p className="font-sans text-xs text-neutral-400">
                             {displayDate} · Ref: <span className="font-mono text-neutral-600">{tx.reference || tx.id.slice(0, 8)}</span>

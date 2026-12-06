@@ -172,7 +172,7 @@ export function mapBackendReferralToAdminReferral(item: BackendReferralItem): Ad
     referredName: item.referredName || "—",
     referredRole: normalizeRole(item.referredRole),
     date: formatDate(item.date || item.createdAt),
-    conversionStatus: normalizeStatus(item.status),
+    conversionStatus: normalizeStatus((item as any).conversionStatus || item.status),
     rewardKobo: toKobo(item.rewardKobo),
     payoutStatus: normalizePayoutStatus(item.payoutStatus),
     relatedActivity: item.qualifyingActivity || item.relatedActivity || "—",
@@ -180,7 +180,7 @@ export function mapBackendReferralToAdminReferral(item: BackendReferralItem): Ad
     tierBadge: item.tierBadge ?? undefined,
     deviceFingerprint: item.deviceFingerprint ?? undefined,
     ipAddress: item.ipAddress ?? undefined,
-    fraudFlagReason,
+    fraudFlagReason: (item as any).fraudFlagReason || fraudFlagReason,
   };
 }
 
@@ -196,7 +196,9 @@ export async function getAdminReferralSummaryApi(): Promise<AdminReferralSummary
     pending: res.pending ?? res.pendingCount ?? 0,
     paid: res.paid ?? res.paidCount ?? 0,
     held: res.held ?? res.heldCount ?? 0,
-    paidInviterRewardsKobo: toKobo(res.paidInviterRewardsKobo ?? res.totalPaidKobo),
+    paidInviterRewardsKobo: toKobo(
+      (res as any).paidRewardKobo ?? res.paidInviterRewardsKobo ?? res.totalPaidKobo
+    ),
   };
 }
 

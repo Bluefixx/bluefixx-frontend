@@ -33,45 +33,55 @@ export function TalentReferralView({
     enrolled: 0,
   });
 
+  const [inviteUrl, setInviteUrl] = useState<string>("");
+
   useEffect(() => {
     let isMounted = true;
     Promise.allSettled([getReferralSummaryApi(), getReferralHistoryApi()]).then(
       ([summaryRes, historyRes]) => {
         if (!isMounted) return;
         if (summaryRes.status === "fulfilled" && summaryRes.value) {
-          const s = summaryRes.value as unknown as Record<string, unknown>;
-          if (typeof s.referralCode === "string") setCode(s.referralCode);
-          const earnedKobo = Number(s.earnedTotal ?? s.totalEarnedKobo ?? 0);
+          const s = summaryRes.value as any;
+          const resolvedCode = s.code || s.referralCode || "";
+          if (resolvedCode) setCode(resolvedCode);
+          if (typeof s.inviteUrl === "string") setInviteUrl(s.inviteUrl);
+          const earnedKobo = Number(s.totals?.earned ?? s.earnedTotal ?? s.totalEarnedKobo ?? 0);
+          const invitedVal = Number(s.totals?.invited ?? s.invitedCount ?? s.totalInvited ?? 0);
+          const qualifiedVal = Number(s.totals?.qualified ?? s.qualifiedCount ?? s.completedCount ?? 0);
           setSummaryStats({
             earnedNaira: Math.round(earnedKobo / 100),
-            invited: Number(s.invitedCount ?? s.totalInvited ?? 0),
-            joined: Number(s.joinedCount ?? s.totalJoined ?? 0),
-            inWindow: Number(s.inProgressCount ?? s.pendingCount ?? 0),
-            enrolled: Number(s.qualifiedCount ?? s.completedCount ?? 0),
+            invited: invitedVal,
+            joined: Number(s.joinedCount ?? invitedVal),
+            inWindow: Number(s.inProgressCount ?? Math.max(0, invitedVal - qualifiedVal)),
+            enrolled: qualifiedVal,
           });
         }
         if (historyRes.status === "fulfilled" && Array.isArray(historyRes.value)) {
-          const mapped: ReferralItem[] = historyRes.value.map((item: any) => ({
-            id: item.id,
-            name: item.referredName || item.name || item.maskedPhone || "Invited user",
-            meta: item.createdAt
-              ? `Joined ${new Date(item.createdAt).toLocaleDateString()}`
-              : "Referral",
-            status:
-              item.status === "REWARD_EARNED" || item.status === "PAID"
-                ? "reward_earned"
-                : item.status === "PENDING_PAYOUT"
-                ? "reward_pending"
-                : item.status === "EXPIRED"
-                ? "expired"
-                : item.status === "DENIED" || item.status === "REJECTED"
-                ? "denied"
-                : item.status === "INVITED"
-                ? "invited"
-                : "in_progress",
-            amount: item.rewardAmount ? `₦${(Number(item.rewardAmount) / 100).toLocaleString()}` : undefined,
-            note: item.note || item.reason,
-          }));
+          const mapped: ReferralItem[] = historyRes.value.map((item: any) => {
+            const rawStatus = String(item.status || "IN_PROGRESS").toUpperCase();
+            const rewardVal = item.reward ?? item.rewardAmount;
+            return {
+              id: item.id,
+              name: item.friendName || item.referredName || item.name || item.maskedPhone || "Invited user",
+              meta: item.createdAt
+                ? `Joined ${new Date(item.createdAt).toLocaleDateString()}`
+                : "Referral",
+              status:
+                rawStatus === "AWARDED" || rawStatus === "REWARD_EARNED" || rawStatus === "PAID"
+                  ? "reward_earned"
+                  : rawStatus === "QUALIFIED" || rawStatus === "PENDING_PAYOUT"
+                  ? "reward_pending"
+                  : rawStatus === "EXPIRED"
+                  ? "expired"
+                  : rawStatus === "BLOCKED" || rawStatus === "DENIED" || rawStatus === "REJECTED"
+                  ? "denied"
+                  : rawStatus === "INVITED"
+                  ? "invited"
+                  : "in_progress",
+              amount: rewardVal ? `₦${Math.round(Number(rewardVal) / 100).toLocaleString()}` : undefined,
+              note: item.note || item.reason,
+            };
+          });
           setReferrals(mapped);
         }
       }
@@ -96,7 +106,12 @@ export function TalentReferralView({
   };
 
   const handleCopyLink = () => {
-    navigator.clipboard?.writeText(`https://bluefixx.com/signup?ref=${code}`);
+    const link =
+      inviteUrl ||
+      (typeof window !== "undefined"
+        ? `${window.location.origin}/signup?referralCode=${encodeURIComponent(code)}`
+        : `https://bluefixx.com/signup?referralCode=${encodeURIComponent(code)}`);
+    navigator.clipboard?.writeText(link);
     toast.success("Referral invite link copied!");
   };
 

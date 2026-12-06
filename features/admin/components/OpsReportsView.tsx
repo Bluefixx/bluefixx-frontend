@@ -201,10 +201,13 @@ export function OpsReportsView() {
     }
 
     const headers = ["Tab", "Metric / Category", "Volume / Value", "Period Delta", "Region Scope"];
+    const topTrade = (metrics as any).tradeDemand?.[0];
     const rows = [
       ["Users", "Active Workers (30d)", `${metrics.retention.activeWorkers30d}%`, metrics.retention.activeWorkersDelta, selectedRegion],
       ["Users", "Repeat Customers", `${metrics.retention.customersWithRepeatJob}%`, metrics.retention.customersRepeatDelta, selectedRegion],
-      ["Marketplace", "Top Trade Volume (Electrical)", "2,210 jobs", "+14.2%", selectedRegion],
+      ...(topTrade
+        ? [["Marketplace", `Top Trade Volume (${topTrade.trade})`, `${topTrade.jobs} jobs`, topTrade.growth || "—", selectedRegion]]
+        : []),
       ["Finance", "Take Rate", metrics.financeKpis.takeRate, metrics.financeKpis.takeRateDelta, selectedRegion],
       ["Finance", "Escrow Dispute Rate", metrics.financeKpis.escrowDisputeRate, metrics.financeKpis.escrowDisputeDelta, selectedRegion],
       ["Support", "SLA Resolution", metrics.supportKpis.resolvedInSla, metrics.supportKpis.resolvedDelta, selectedRegion],

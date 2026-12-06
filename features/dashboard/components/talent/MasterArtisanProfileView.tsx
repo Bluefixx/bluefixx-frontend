@@ -95,9 +95,36 @@ export function MasterArtisanProfileView({
         if (typeof detail.placesLeft === "number") {
           setPlacesRemaining(detail.placesLeft);
         }
+        if (Array.isArray((detail as any).reviews)) {
+          setReviews(
+            (detail as any).reviews.map((r: any) => ({
+              name: r.talent?.fullName || "Apprentice",
+              role: r.createdAt ? new Date(r.createdAt).toLocaleDateString() : "Graduate",
+              text: r.text || "",
+            }))
+          );
+        }
+        const rawPortfolio = (detail as any).artisan?.ArtisanProfile_userId?.portfolio;
+        if (Array.isArray(rawPortfolio)) {
+          setPortfolio(
+            rawPortfolio.map((p: any) => ({
+              title: p.title || "Workshop project",
+              img: p.mediaUrl || p.url || "/images/workers.png",
+            }))
+          );
+        }
+        if ((detail as any).artisan?.ArtisanProfile_userId) {
+          const ap = (detail as any).artisan.ArtisanProfile_userId;
+          const cnt = Number(ap.ratingCount || 0);
+          const tot = Number(ap.ratingTotal || 0);
+          if (cnt > 0) {
+            setRatingDisplay({ score: (tot / cnt).toFixed(1), count: cnt });
+          }
+        }
       })
-      .catch(() => {
-        // Fallback gracefully
+      .catch((err) => {
+        console.error("Failed to load program detail:", err);
+        toast.error("Could not load programme details.");
       })
       .finally(() => {
         if (isMounted) setIsLoading(false);
@@ -108,8 +135,9 @@ export function MasterArtisanProfileView({
     };
   }, [programId]);
 
-  const portfolio: Array<{ title: string; img: string }> = [];
-  const reviews: Array<{ name: string; role: string; text: string }> = [];
+  const [portfolio, setPortfolio] = useState<Array<{ title: string; img: string }>>([]);
+  const [reviews, setReviews] = useState<Array<{ name: string; role: string; text: string }>>([]);
+  const [ratingDisplay, setRatingDisplay] = useState<{ score: string; count: number } | null>(null);
 
   return (
     <div className="space-y-6 pb-16 max-w-7xl mx-auto select-none animate-in fade-in duration-200">
@@ -287,7 +315,9 @@ export function MasterArtisanProfileView({
               <h3 className="font-heading font-bold text-base text-[#0F1115]">
                 Reviews
               </h3>
-              <span className="font-bold text-xs text-[#001B40]">★ 4.9 (10)</span>
+              <span className="font-bold text-xs text-[#001B40]">
+                {ratingDisplay ? `★ ${ratingDisplay.score} (${ratingDisplay.count})` : "New mentor"}
+              </span>
             </div>
 
             <div className="space-y-3">
@@ -318,7 +348,7 @@ export function MasterArtisanProfileView({
                 {selectedProgramme.title}
               </h4>
               <p className="font-sans text-xs text-neutral-500 mt-1">
-                {selectedProgramme.fee} paid once · {selectedProgramme.duration} · 1 place left
+                {selectedProgramme.fee} paid once · {selectedProgramme.duration} · {placesRemaining} place{placesRemaining === 1 ? "" : "s"} left
               </p>
             </div>
 
@@ -338,21 +368,6 @@ export function MasterArtisanProfileView({
               >
                 Message {artisanData.name.split(" ")[0]}
               </button>
-            </div>
-          </div>
-
-          {/* Certifications Card */}
-          <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-2xs space-y-3">
-            <span className="text-[10px] font-bold text-neutral-400 tracking-wider uppercase block">
-              CERTIFICATIONS
-            </span>
-            <div>
-              <p className="font-sans font-bold text-xs sm:text-sm text-[#0F1115]">
-                Trade Test 1 · Welding & fabrication
-              </p>
-              <p className="font-sans text-[11px] text-neutral-400 mt-0.5">
-                Federal Ministry of Labour · 2019
-              </p>
             </div>
           </div>
 

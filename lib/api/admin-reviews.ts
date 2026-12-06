@@ -185,9 +185,15 @@ export function mapBackendReviewToAdminReview(item: BackendAdminReviewItem): Adm
       })
     : "Recently";
 
+  const raw = item as any;
+  const tradeStr =
+    typeof raw.trade === "object" && raw.trade !== null
+      ? raw.trade.name || "General Trade"
+      : raw.trade || item.job?.trade || "General Trade";
+
   return {
     id: item.id,
-    stars: item.rating ?? 0,
+    stars: raw.stars ?? item.rating ?? 0,
     reviewText: item.text || item.reviewText || "(No review text provided)",
     subAnnotation: item.flagReason || reportReasons[0],
     patternTag:
@@ -202,13 +208,15 @@ export function mapBackendReviewToAdminReview(item: BackendAdminReviewItem): Adm
     reviewedUserAvatarUrl: reviewed?.avatarUrl,
     jobId: item.job?.id || item.booking?.id || item.booking?.jobPostId || "—",
     jobTitle: item.job?.title || item.booking?.title,
-    trade: item.trade || item.job?.trade || "General Trade",
+    trade: tradeStr,
     date: dateFormatted,
-    reportStatus: normalizeReportStatus(item.moderationState || item.status),
+    reportStatus: normalizeReportStatus(
+      raw.reportStatus || raw.moderationStatus || item.moderationState || item.status
+    ),
     flagReason: item.flagReason || reportReasons.join(" · ") || undefined,
-    moderationNotes: item.moderationNotes,
+    moderationNotes: raw.moderationNote || item.moderationNotes,
     isSuspiciousVelocity: Boolean(item.isSuspiciousVelocity || item.velocityFlag),
-    linkedDisputeId: item.linkedDisputeId || item.dispute?.id || undefined,
+    linkedDisputeId: raw.activeDispute?.id || item.linkedDisputeId || item.dispute?.id || undefined,
     linkedSafetyIncidentId: item.linkedSafetyIncidentId || undefined,
   };
 }

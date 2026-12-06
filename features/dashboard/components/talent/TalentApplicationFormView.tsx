@@ -3,6 +3,7 @@
 import React, { useState, useRef } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
+import { useAuth } from "@/lib/stores/auth-store";
 import { submitTalentApplicationApi } from "@/lib/api/talent";
 import { uploadMediaFile } from "@/lib/api/media";
 import { TalentCurrentSituation, TalentProgramQuestion } from "@/types/talent";
@@ -43,6 +44,7 @@ export function TalentApplicationFormView({
   onSubmitSuccess,
 }: TalentApplicationFormViewProps) {
   // Form fields state
+  const { user } = useAuth();
   const [whyAnswer, setWhyAnswer] = useState("");
   const [experienceAnswer, setExperienceAnswer] = useState("");
   const [attendSixDays, setAttendSixDays] = useState<"Yes" | "No" | null>(null);
@@ -111,11 +113,11 @@ export function TalentApplicationFormView({
     e.preventDefault();
     const newErrors: typeof errors = {};
 
-    if (!whyAnswer.trim()) {
-      newErrors.why = "This answer is required";
+    if (!whyAnswer.trim() || whyAnswer.trim().length < 10) {
+      newErrors.why = "Please provide at least 10 characters";
     }
-    if (!experienceAnswer.trim()) {
-      newErrors.experience = "This answer is required";
+    if (!experienceAnswer.trim() || experienceAnswer.trim().length < 2) {
+      newErrors.experience = "Please provide at least 2 characters";
     }
     if (attendSixDays === null) {
       newErrors.attend = "Please select Yes or No";
@@ -589,7 +591,7 @@ export function TalentApplicationFormView({
                 APPLYING AS
               </span>
               <p className="font-sans font-bold text-xs sm:text-sm text-[#0F1115] mt-1">
-                Daniel Eze · +234 803 212 1788
+                {user?.fullName || "Applicant"}{user?.phone ? ` · ${user.phone}` : ""}
               </p>
             </div>
 
@@ -613,10 +615,11 @@ export function TalentApplicationFormView({
             {/* Submit Button */}
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={handleSubmit}
-              className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-bold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+              className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] disabled:opacity-50 text-white font-sans font-bold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
             >
-              Submit Application
+              {isSubmitting ? "Submitting..." : "Submit Application"}
             </button>
           </div>
         </div>

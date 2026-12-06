@@ -43,22 +43,55 @@ function TalentHomeViewContent() {
       .then((data) => {
         if (!isMounted) return;
         if (data && data.enrollments && data.enrollments.length > 0) {
-          const primary = data.enrollments[0];
-          const nextSession = data.upcomingSessions?.[0];
-          const feeKobo = Number(primary.fee || 0);
+          const primary = data.enrollments[0] as any;
+          const nextSessionRaw = (data.upcomingSessions?.[0] as any);
+          const sessionObj = nextSessionRaw?.session || nextSessionRaw;
+          const programObj = primary.application?.program;
+          const artisanName =
+            primary.masterArtisanName ||
+            programObj?.artisan?.fullName ||
+            "Master Artisan";
+          const milestones: any[] = Array.isArray(primary.milestones) ? primary.milestones : [];
+          const confirmedMilestones = milestones.filter((m) => m.status === "CONFIRMED").length;
+          const computedProgress =
+            typeof primary.progressPercent === "number"
+              ? primary.progressPercent
+              : milestones.length > 0
+              ? Math.round((confirmedMilestones / milestones.length) * 100)
+              : 0;
+          const attendanceList: any[] = Array.isArray(primary.attendance) ? primary.attendance : [];
+          const presentCount = attendanceList.filter((a) => a.status === "PRESENT" || a.status === "ATTENDED").length;
+          const computedAttendance =
+            typeof primary.attendancePercent === "number"
+              ? primary.attendancePercent
+              : attendanceList.length > 0
+              ? Math.round((presentCount / attendanceList.length) * 100)
+              : 0;
+          const feeKobo = Number(primary.fee || programObj?.fee || 0);
           const feeNgn = formatNaira(feeKobo, true);
 
+          const sessionDateStr = sessionObj?.startsAt
+            ? new Date(sessionObj.startsAt).toLocaleDateString("en-NG", { dateStyle: "medium" })
+            : sessionObj?.date;
+          const sessionTimeStr = sessionObj?.startsAt
+            ? new Date(sessionObj.startsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+            : sessionObj?.time;
+          const sessionLocStr = sessionObj?.location || programObj?.location;
+
           setHomeData({
-            enrollmentTitle: primary.programTitle || "Apprenticeship Programme",
+            enrollmentTitle: primary.programTitle || programObj?.title || "Apprenticeship Programme",
             stageName: primary.status ? primary.status.replace("_", " ") : "Active Training",
-            artisanName: primary.masterArtisanName || "Verified Master Artisan",
-            progressPercent: primary.progressPercent ?? 0,
-            attendancePercent: primary.attendancePercent ?? 100,
+            artisanName,
+            progressPercent: computedProgress,
+            attendancePercent: computedAttendance,
             enrollmentId: primary.id,
-            nextSessionText: nextSession
-              ? `${nextSession.date} · ${nextSession.time} · ${nextSession.location}`
-              : "Session schedule to be announced by master artisan",
-            escrowHeldText: `${feeNgn} held in escrow and released to ${primary.masterArtisanName || "master artisan"} as you learn.`,
+            nextSessionText:
+              sessionDateStr || sessionTimeStr || sessionLocStr
+                ? [sessionObj?.title, sessionDateStr, sessionTimeStr, sessionLocStr]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "Session schedule to be announced by master artisan",
+            escrowHeldText: `${feeNgn} held in escrow and released to ${artisanName} as you learn.`,
           });
         } else {
           setHomeData(null);

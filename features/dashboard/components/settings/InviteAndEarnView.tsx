@@ -31,6 +31,7 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isClaiming, setIsClaiming] = useState(false);
+  const [claimCodeInput, setClaimCodeInput] = useState("");
 
   async function loadReferralData() {
     setIsLoading(true);
@@ -77,31 +78,48 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
         if (Array.isArray(historyData) && historyData.length > 0) {
           const mapped: ReferralRecord[] = historyData.map((h: any, idx: number) => {
             const rawStatus = (h.status || "IN_PROGRESS").toUpperCase();
-            const isEarned = rawStatus === "CLAIMED" || rawStatus === "COMPLETED" || rawStatus === "REWARD EARNED";
-            const isPending = rawStatus === "PENDING" || rawStatus === "QUALIFIED";
+            const isEarned = rawStatus === "AWARDED" || rawStatus === "CLAIMED" || rawStatus === "COMPLETED";
+            const isPending = rawStatus === "QUALIFIED" || rawStatus === "PENDING";
+            const isBlocked = rawStatus === "BLOCKED" || rawStatus === "EXPIRED";
             const referee = h.refereeName || h.name || h.friendName || `Invited Friend #${idx + 1}`;
             const dateStr = h.createdAt
               ? `Joined ${new Date(h.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" })}`
               : "Recent";
-            const rewardVal = h.rewardKobo ?? h.reward ?? 200000;
+            const rewardVal = h.rewardKobo ?? h.reward ?? rewardAmountNaira * 100;
             const rewardNum = typeof rewardVal === "string" ? parseInt(rewardVal, 10) : rewardVal;
 
             return {
               id: h.id || `ref-${idx}`,
               friendName: referee,
               joinedDate: dateStr,
-              progressSummary: isEarned ? "Reward claimed" : isPending ? "Ready to claim" : "In progress",
+              progressSummary: isEarned
+                ? "Reward awarded"
+                : isPending
+                ? "Qualifying booking completed"
+                : isBlocked
+                ? "Not qualified"
+                : "In progress",
               progressDetail: isEarned
                 ? "Referral completed and paid into your wallet."
                 : isPending
-                ? "Qualifying booking completed."
+                ? "Qualifying booking completed; reward processing."
+                : isBlocked
+                ? "This referral did not meet qualification rules."
                 : "Invite joined. Unlocks when they complete their first booking.",
               reward: `₦${(rewardNum / 100).toLocaleString()}`,
-              status: isEarned ? "Reward earned" : isPending ? "Reward pending" : "In progress",
+              status: isEarned
+                ? "Reward earned"
+                : isPending
+                ? "Reward pending"
+                : isBlocked
+                ? "Blocked"
+                : "In progress",
               statusColor: isEarned
                 ? "bg-emerald-50 text-emerald-700"
                 : isPending
                 ? "bg-amber-50 text-amber-700"
+                : isBlocked
+                ? "bg-red-50 text-red-700"
                 : "bg-blue-50 text-blue-700",
             };
           });
@@ -180,18 +198,21 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
     }
   };
 
-  const handleClaim = async () => {
-    if (!referralCode) {
-      toast.error("Referral code is not available.");
+  const handleClaim = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const codeToClaim = claimCodeInput.trim().toUpperCase();
+    if (!codeToClaim) {
+      toast.error("Please enter a friend's referral code.");
       return;
     }
     setIsClaiming(true);
     try {
-      const res = await claimReferralRewardApi({ code: referralCode });
-      toast.success(res.message || "Referral reward claimed into your wallet!");
+      const res = await claimReferralRewardApi({ code: codeToClaim });
+      toast.success(res.message || "Referral code applied!");
+      setClaimCodeInput("");
       await loadReferralData();
-    } catch {
-      toast.error("Failed to claim referral reward. Please try again.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to apply referral code.");
     } finally {
       setIsClaiming(false);
     }
@@ -236,7 +257,7 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
               Refer a friend
             </span>
             <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-white tracking-tight">
-              Give ₦2,000, get ₦2,000 when they book
+              Give ₦{rewardAmountNaira.toLocaleString()}, get ₦{rewardAmountNaira.toLocaleString()} when they book
             </h2>
           </div>
 
@@ -297,16 +318,6 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
             </span>
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs text-neutral-400 font-medium">Pending</span>
-              {pendingKobo > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClaim}
-                  disabled={isClaiming}
-                  className="text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 rounded cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  {isClaiming ? "..." : "Claim"}
-                </button>
-              )}
             </div>
           </div>
 
@@ -335,20 +346,25 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
               Referral progress
             </h3>
             <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-              ₦2,000 per qualifying referral
+              ₦{rewardAmountNaira.toLocaleString()} per qualifying referral
             </span>
           </div>
 
           {/* Progress Bar */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-              <span>3/7 Activated</span>
-              <span>43%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-neutral-100 overflow-hidden">
-              <div className="h-full bg-[#001B40] rounded-full w-[43%]" />
-            </div>
-          </div>
+          {(() => {
+            const pct = invitedCount > 0 ? Math.min(100, Math.round((activatedCount / invitedCount) * 100)) : 0;
+            return (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
+                  <span>{activatedCount}/{invitedCount} Activated</span>
+                  <span>{pct}%</span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-neutral-100 overflow-hidden">
+                  <div className="h-full bg-[#001B40] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Stepper info */}
           <div className="pt-2 text-xs text-neutral-600 space-y-1">
@@ -366,32 +382,37 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
           </div>
         </div>
 
-        {/* Double Referral Week Card */}
-        <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs flex flex-col justify-between space-y-4">
+        {/* Claim a Friend's Referral Code Card */}
+        <form
+          onSubmit={handleClaim}
+          className="lg:col-span-5 bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs flex flex-col justify-between space-y-4"
+        >
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading font-bold text-sm text-[#001B40]">
-                Double Referral Week
-              </h3>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200/60">
-                5 days left
-              </span>
-            </div>
+            <h3 className="font-heading font-bold text-sm text-[#001B40]">
+              Have a referral code?
+            </h3>
             <p className="text-xs text-neutral-500 leading-relaxed">
-              Refer 3 friends who book before 31 August and earn an extra <strong>₦5,000</strong>.
+              Enter a friend&apos;s invite code before your first booking to link your account to their referral reward.
             </p>
           </div>
 
-          <div className="space-y-2 pt-2">
-            <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-              <span>1/3 friends booked</span>
-              <span>33%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-neutral-100 overflow-hidden">
-              <div className="h-full bg-amber-500 rounded-full w-[33%]" />
-            </div>
+          <div className="space-y-2.5 pt-2">
+            <input
+              type="text"
+              value={claimCodeInput}
+              onChange={(e) => setClaimCodeInput(e.target.value.toUpperCase())}
+              placeholder="Enter invite code (e.g. BFX-1234)"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs sm:text-sm font-mono uppercase text-[#001B40] focus:outline-hidden focus:border-[#001B40]"
+            />
+            <button
+              type="submit"
+              disabled={isClaiming || !claimCodeInput.trim()}
+              className="w-full py-2.5 bg-[#001B40] hover:bg-[#074292] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              {isClaiming ? "Applying..." : "Apply Referral Code"}
+            </button>
           </div>
-        </div>
+        </form>
       </div>
 
       {/* Bottom Section: Referrals Table */}

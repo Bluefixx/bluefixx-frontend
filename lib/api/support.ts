@@ -26,7 +26,12 @@ export async function getSupportCasesApi(): Promise<SupportCase[]> {
 export async function createSupportCaseApi(
   payload: CreateSupportCaseRequest
 ): Promise<SupportCase> {
-  return apiClient.post<SupportCase>("/support/cases", payload);
+  const { subject: _subject, ...rest } = payload;
+  const body = {
+    ...rest,
+    kind: rest.kind ?? "SUPPORT",
+  };
+  return apiClient.post<SupportCase>("/support/cases", body);
 }
 
 /**
@@ -94,8 +99,10 @@ export async function getSupportConversationsApi(): Promise<unknown[]> {
 
 export interface SafetyLocationShare {
   id: string;
-  contactName: string;
-  contactPhone: string;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  contactName?: string;
+  contactPhone?: string;
   latitude: number;
   longitude: number;
   active: boolean;
@@ -107,20 +114,45 @@ export interface SafetyLocationShare {
  * Start a live safety location share with a trusted contact
  */
 export async function createSafetyLocationShareApi(payload: {
-  contactName: string;
-  contactPhone: string;
+  contactName?: string;
+  contactPhone?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
   latitude: number;
   longitude: number;
+  accuracyMeters?: number;
+  contextType?: "BOOKING" | "TRAINING" | "GENERAL";
+  contextId?: string;
   durationMinutes?: number;
+  expiresInMinutes?: number;
 }): Promise<SafetyLocationShare> {
-  return apiClient.post<SafetyLocationShare>("/safety/location-shares", payload);
+  const body = {
+    latitude: payload.latitude,
+    longitude: payload.longitude,
+    ...(payload.accuracyMeters !== undefined ? { accuracyMeters: payload.accuracyMeters } : {}),
+    ...(payload.contextType ? { contextType: payload.contextType } : {}),
+    ...(payload.contextId ? { contextId: payload.contextId } : {}),
+    ...(payload.emergencyContactName ?? payload.contactName
+      ? { emergencyContactName: payload.emergencyContactName ?? payload.contactName }
+      : {}),
+    ...(payload.emergencyContactPhone ?? payload.contactPhone
+      ? { emergencyContactPhone: payload.emergencyContactPhone ?? payload.contactPhone }
+      : {}),
+    ...(payload.expiresInMinutes !== undefined || payload.durationMinutes !== undefined
+      ? { expiresInMinutes: payload.expiresInMinutes ?? payload.durationMinutes }
+      : {}),
+  };
+  return apiClient.post<SafetyLocationShare>("/safety/location-shares", body);
 }
 
 /**
  * List active safety location shares
  */
-export async function getSafetyLocationSharesApi(): Promise<{ items: SafetyLocationShare[] }> {
-  return apiClient.get<{ items: SafetyLocationShare[] }>("/safety/location-shares");
+export async function getSafetyLocationSharesApi(): Promise<SafetyLocationShare[]> {
+  const data = await apiClient.get<SafetyLocationShare[] | { items: SafetyLocationShare[] }>(
+    "/safety/location-shares"
+  );
+  return Array.isArray(data) ? data : data?.items ?? [];
 }
 
 /**

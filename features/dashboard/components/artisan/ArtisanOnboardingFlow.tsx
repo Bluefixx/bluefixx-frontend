@@ -29,8 +29,32 @@ export function ArtisanOnboardingFlow({
   const [feedbackMessage, setFeedbackMessage] = useState<string>("");
 
   // Load resumable onboarding draft and trades catalog from API
+  const [catalogServices, setCatalogServices] = useState<Array<{ id: string; name: string }>>([]);
+  const [latitude, setLatitude] = useState<number>(6.4584);
+  const [longitude, setLongitude] = useState<number>(7.5464);
+
   useEffect(() => {
     let mounted = true;
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (mounted) {
+            setLatitude(pos.coords.latitude);
+            setLongitude(pos.coords.longitude);
+          }
+        },
+        () => {}
+      );
+    }
+
+    getServicesCatalogApi()
+      .then((services) => {
+        if (!mounted || !Array.isArray(services)) return;
+        const list = services.map((s: any) => ({ id: s.id, name: s.name }));
+        setCatalogServices(list);
+      })
+      .catch(() => {});
+
     getArtisanOnboardingApi()
       .then((res) => {
         if (!mounted || !res) return;
@@ -121,65 +145,46 @@ export function ArtisanOnboardingFlow({
   // -------------------------------------------------------------
   // STEP 3 STATE: Trade & service area
   // -------------------------------------------------------------
-  const availableTrades = [
-    "Plumbing",
-    "Electrical",
-    "Carpentry",
-    "Painting",
-    "POP Ceiling",
-    "Welding",
-    "AC Repair",
-    "Generator Repair",
-    "Masonry",
-    "Tiling",
-    "Cleaning",
-    "Solar installation",
-  ];
-  const [selectedTrades, setSelectedTrades] = useState<string[]>([
-    "Plumbing",
-    "Welding",
-    "Generator Repair",
-  ]);
-  const [baseLocation, setBaseLocation] = useState("Independence Layout, Enugu");
+  const [selectedTrades, setSelectedTrades] = useState<string[]>([]);
+  const [baseLocation, setBaseLocation] = useState("");
   const [travelDistance, setTravelDistance] = useState("10 km");
 
-  const toggleTrade = (trade: string) => {
-    if (selectedTrades.includes(trade)) {
+  const toggleTrade = (tradeId: string) => {
+    if (selectedTrades.includes(tradeId)) {
       if (selectedTrades.length === 1) {
         toast.error("Please select at least one trade.");
         return;
       }
-      setSelectedTrades(selectedTrades.filter((t) => t !== trade));
+      setSelectedTrades(selectedTrades.filter((t) => t !== tradeId));
     } else {
-      setSelectedTrades([...selectedTrades, trade]);
+      setSelectedTrades([...selectedTrades, tradeId]);
     }
   };
 
   // -------------------------------------------------------------
   // STEP 4 STATE: Pricing
   // -------------------------------------------------------------
-  const [pricingRanges, setPricingRanges] = useState([
-    {
-      service: "Leak & burst pipe repair",
-      min: "25,000",
-      max: "50,000",
-    },
-    {
-      service: "Water heater installation",
-      min: "30,000",
-      max: "60,000",
-    },
-    {
-      service: "Pressure pump servicing",
-      min: "20,000",
-      max: "40,000",
-    },
-    {
-      service: "Gate fabrication",
-      min: "80,000",
-      max: "250,000",
-    },
-  ]);
+  const [pricingRanges, setPricingRanges] = useState<
+    Array<{ serviceId: string; service: string; min: string; max: string }>
+  >([]);
+
+  useEffect(() => {
+    if (selectedTrades.length === 0 || catalogServices.length === 0) return;
+    setPricingRanges((prev) => {
+      const prevMap = new Map(prev.map((p) => [p.serviceId, p]));
+      return selectedTrades.map((id) => {
+        const existing = prevMap.get(id);
+        if (existing) return existing;
+        const found = catalogServices.find((c) => c.id === id);
+        return {
+          serviceId: id,
+          service: found?.name || "Service",
+          min: "25,000",
+          max: "50,000",
+        };
+      });
+    });
+  }, [selectedTrades, catalogServices]);
 
   const updatePrice = (
     index: number,
@@ -194,48 +199,32 @@ export function ArtisanOnboardingFlow({
   // -------------------------------------------------------------
   // STEP 5 STATE: Portfolio
   // -------------------------------------------------------------
-  const initialPhotos = [
-    {
-      id: "photo-1",
-      url: "/images/workers.png",
-      title: "Under-sink plumbing repair",
-    },
-    {
-      id: "photo-2",
-      url: "/images/customers.png",
-      title: "Bathroom tiles and fixtures",
-    },
-    {
-      id: "photo-3",
-      url: "/images/workers.png",
-      title: "Circuit breaker installation",
-    },
-    {
-      id: "photo-4",
-      url: "/images/customers.png",
-      title: "POP ceiling recessed lighting",
-    },
-    {
-      id: "photo-5",
-      url: "/images/workers.png",
-      title: "Bedroom wardrobe cabinetry",
-    },
-  ];
+  const portfolioInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploadingPortfolio, setIsUploadingPortfolio] = useState(false);
   const [portfolioPhotos, setPortfolioPhotos] = useState<
     Array<{ id: string; url: string; title: string }>
-  >(initialPhotos);
+  >([]);
 
-  const handleAddSamplePhoto = () => {
-    const newId = `photo-${Date.now()}`;
-    setPortfolioPhotos([
-      ...portfolioPhotos,
-      {
-        id: newId,
-        url: "/images/workers.png",
-        title: "Additional trade project photo",
-      },
-    ]);
-    toast.success("Photo added to portfolio!");
+  const handleUploadPortfolioPhotos = async (files: FileList) => {
+    setIsUploadingPortfolio(true);
+    try {
+      const uploaded = await Promise.all(
+        Array.from(files).map(async (file) => {
+          const res = await uploadMediaFile(file, "PORTFOLIO");
+          return {
+            id: res.id,
+            url: URL.createObjectURL(file),
+            title: file.name,
+          };
+        })
+      );
+      setPortfolioPhotos((prev) => [...prev, ...uploaded]);
+      toast.success(`${uploaded.length} photo(s) uploaded to portfolio!`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload portfolio photo.");
+    } finally {
+      setIsUploadingPortfolio(false);
+    }
   };
 
   const handleRemovePhoto = (id: string) => {
@@ -322,6 +311,10 @@ export function ArtisanOnboardingFlow({
       toast.error("Please select at least one trade.");
       return;
     }
+    if (selectedTrades.length === 0) {
+      toast.error("Please select at least one trade.");
+      return;
+    }
     if (!baseLocation.trim()) {
       toast.error("Please provide your base location.");
       return;
@@ -331,6 +324,8 @@ export function ArtisanOnboardingFlow({
       await patchArtisanOnboardingApi({
         area: baseLocation,
         radiusKm: parseInt(travelDistance) || 10,
+        latitude,
+        longitude,
         tradeIds: selectedTrades,
       });
       setCurrentStep(4);
@@ -342,10 +337,14 @@ export function ArtisanOnboardingFlow({
   };
 
   const handleStep4Continue = async () => {
+    if (pricingRanges.length === 0) {
+      toast.error("Please select at least one trade in Step 3 first.");
+      return;
+    }
     setIsSaving(true);
     try {
-      const servicesPayload = pricingRanges.map((p, idx) => ({
-        serviceId: `svc-${idx}`,
+      const servicesPayload = pricingRanges.map((p) => ({
+        serviceId: p.serviceId,
         description: p.service,
         minimum: nairaToKobo(parseInt(p.min.replace(/,/g, "")) || 0),
         maximum: nairaToKobo(parseInt(p.max.replace(/,/g, "")) || 0),
@@ -368,6 +367,9 @@ export function ArtisanOnboardingFlow({
     }
     setIsSaving(true);
     try {
+      await patchArtisanOnboardingApi({
+        portfolioIds: portfolioPhotos.map((p) => p.id),
+      });
       await submitArtisanOnboardingApi();
       toast.success("Identity & application submitted for verification review!");
       onCompleteVerification();
@@ -791,20 +793,20 @@ export function ArtisanOnboardingFlow({
                 What trade(s) do you offer? <span className="text-red-500">*</span>
               </label>
               <div className="flex flex-wrap gap-2">
-                {availableTrades.map((trade) => {
-                  const isSelected = selectedTrades.includes(trade);
+                {catalogServices.map((trade) => {
+                  const isSelected = selectedTrades.includes(trade.id);
                   return (
                     <button
-                      key={trade}
+                      key={trade.id}
                       type="button"
-                      onClick={() => toggleTrade(trade)}
+                      onClick={() => toggleTrade(trade.id)}
                       className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         isSelected
                           ? "bg-[#001B40] text-white shadow-2xs"
                           : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200/70"
                       }`}
                     >
-                      {trade}
+                      {trade.name}
                     </button>
                   );
                 })}
@@ -953,7 +955,7 @@ export function ArtisanOnboardingFlow({
                   Ranges, not fixed prices
                 </h3>
                 <p className="text-xs text-neutral-600 mt-2 leading-relaxed">
-                  Your range helps customers decide who to ask for a quote. BlueFixx deducts a 7% service fee from each completed job.
+                  Your range helps customers decide who to ask for a quote. BlueFixx adds a transparent platform fee for customers at checkout, so you keep 100% of your quoted base.
                 </p>
               </div>
             </div>
@@ -1002,10 +1004,24 @@ export function ArtisanOnboardingFlow({
               ))}
 
               {/* Add Photo Button / Tile */}
+              <input
+                ref={portfolioInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    void handleUploadPortfolioPhotos(e.target.files);
+                  }
+                  e.target.value = "";
+                }}
+              />
               <button
                 type="button"
-                onClick={handleAddSamplePhoto}
-                className="aspect-4/3 rounded-2xl border-2 border-dashed border-neutral-300 hover:border-[#001B40] bg-neutral-50 hover:bg-neutral-100/70 transition-all flex flex-col items-center justify-center p-4 text-center cursor-pointer group"
+                disabled={isUploadingPortfolio}
+                onClick={() => portfolioInputRef.current?.click()}
+                className="aspect-4/3 rounded-2xl border-2 border-dashed border-neutral-300 hover:border-[#001B40] bg-neutral-50 hover:bg-neutral-100/70 transition-all flex flex-col items-center justify-center p-4 text-center cursor-pointer group disabled:opacity-50"
               >
                 <div className="w-8 h-8 rounded-full bg-white shadow-2xs flex items-center justify-center text-neutral-500 group-hover:text-[#001B40] mb-2 transition-colors">
                   <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -1014,7 +1030,7 @@ export function ArtisanOnboardingFlow({
                   </svg>
                 </div>
                 <span className="text-xs font-bold text-[#001B40]">
-                  + Add photo
+                  {isUploadingPortfolio ? "Uploading..." : "+ Add photo"}
                 </span>
                 <span className="text-[10px] text-neutral-400 mt-1">
                   JPG or PNG up to 10 MB

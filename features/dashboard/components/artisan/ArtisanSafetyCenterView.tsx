@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
-import { submitSafetyReportApi } from "@/lib/api/artisan";
+import { getArtisanDashboardApi, submitSafetyReportApi } from "@/lib/api/artisan";
 import { createSafetyLocationShareApi, stopSafetyLocationShareApi } from "@/lib/api/support";
 import { useAuth } from "@/lib/stores/auth-store";
 import { SafetyIssueType } from "@/types/artisan";
@@ -27,6 +27,35 @@ export function ArtisanSafetyCenterView({
 }: ArtisanSafetyCenterViewProps) {
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportSubmitted, setReportSubmitted] = useState(false);
+  const [activeJob, setActiveJob] = useState<{
+    id: string;
+    title: string;
+    customerName: string;
+    status: string;
+    address: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    getArtisanDashboardApi()
+      .then((res: any) => {
+        if (!mounted) return;
+        const first = res?.activeJobs?.[0] ?? null;
+        if (first) {
+          setActiveJob({
+            id: first.id,
+            title: first.title || first.service?.name || "Active Job",
+            customerName: first.customer?.fullName || "Customer",
+            status: first.status || "Scheduled",
+            address: first.quote?.address?.address || first.address?.street || "Confirmed job location",
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
   const [selectedReason, setSelectedReason] = useState<string>(
     "I feel unsafe at the customer's home"
   );
@@ -332,29 +361,35 @@ export function ArtisanSafetyCenterView({
             </div>
 
             {/* Active Job Metadata Ledger */}
-            <div className="p-5 space-y-3.5 divide-y divide-neutral-100 text-xs sm:text-sm">
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-neutral-500">Job</span>
-                <span className="font-heading font-bold text-[#0F1115]">Bathroom Plumbing Repair</span>
+            {activeJob ? (
+              <div className="p-5 space-y-3.5 divide-y divide-neutral-100 text-xs sm:text-sm">
+                <div className="flex items-center justify-between pt-1">
+                  <span className="text-neutral-500">Job</span>
+                  <span className="font-heading font-bold text-[#0F1115]">{activeJob.title}</span>
+                </div>
+                <div className="flex items-center justify-between pt-2.5">
+                  <span className="text-neutral-500">With</span>
+                  <span className="font-heading font-semibold text-[#0F1115]">{activeJob.customerName} (Customer)</span>
+                </div>
+                <div className="flex items-center justify-between pt-2.5">
+                  <span className="text-neutral-500">Status</span>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-[#074292] font-semibold text-xs border border-blue-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#074292]" />
+                    {activeJob.status}
+                  </span>
+                </div>
+                <div className="flex items-start justify-between pt-2.5">
+                  <span className="text-neutral-500 shrink-0">Address</span>
+                  <span className="font-medium text-neutral-800 text-right max-w-xs">
+                    {activeJob.address}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-neutral-500">With</span>
-                <span className="font-heading font-semibold text-[#0F1115]">Daniel C. (Customer)</span>
+            ) : (
+              <div className="p-5 text-xs sm:text-sm text-neutral-500">
+                No active job scheduled right now. You can still share your live GPS or alert the safety team anytime.
               </div>
-              <div className="flex items-center justify-between pt-2.5">
-                <span className="text-neutral-500">Status</span>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-blue-50 text-[#074292] font-semibold text-xs border border-blue-200">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#074292]" />
-                  Scheduled
-                </span>
-              </div>
-              <div className="flex items-start justify-between pt-2.5">
-                <span className="text-neutral-500 shrink-0">Address</span>
-                <span className="font-medium text-neutral-800 text-right max-w-xs">
-                  14 Okpara Avenue, Independence Layout, Enugu
-                </span>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* BlueFixx Security Note */}

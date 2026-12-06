@@ -93,6 +93,7 @@ export default function PostJobWizard() {
   ];
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createdJobId, setCreatedJobId] = useState<string>("");
   const [mediaIds, setMediaIds] = useState<string[]>([]);
   const [voiceMediaId, setVoiceMediaId] = useState<string | null>(null);
   const [pendingUploads, setPendingUploads] = useState(0);
@@ -313,7 +314,7 @@ export default function PostJobWizard() {
       }
 
       try {
-        await createJobApi(
+        const created = await createJobApi(
           {
             serviceId: resolvedServiceId,
             title: `${selectedService.name} - ${selectedTask}`,
@@ -323,12 +324,15 @@ export default function PostJobWizard() {
             preferredStart,
             preferredEnd,
             budgetMinimum: budgetKobo,
-            budgetMaximum: budgetKobo * 1.5,
+            budgetMaximum: Math.round(budgetKobo * 1.5),
             mediaIds: [...mediaIds, ...(voiceMediaId ? [voiceMediaId] : [])],
             submit: true,
           },
           `job-${Date.now()}`
         );
+        if (created?.id) {
+          setCreatedJobId(created.id);
+        }
 
         toast.dismiss(loadingToast);
         toast.success("Job published successfully!");
@@ -2191,7 +2195,7 @@ export default function PostJobWizard() {
             <div className="text-left bg-neutral-50/60 rounded-2xl p-5 border border-neutral-200/60 space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-neutral-400">
-                  Job ID · BFX-20541
+                  Job ID · {createdJobId ? createdJobId.slice(0, 12).toUpperCase() : "PUBLISHED"}
                 </span>
                 <span className="inline-flex items-center gap-1 font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full">
                   <span>•</span> Receiving Quotes

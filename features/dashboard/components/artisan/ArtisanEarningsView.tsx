@@ -116,15 +116,6 @@ export function ArtisanEarningsView({
             Earnings
           </h1>
         </div>
-
-        {/* State Toggle for QA Preview */}
-        <button
-          type="button"
-          onClick={() => setHasEarnings(!hasEarnings)}
-          className="text-[11px] font-bold px-3 py-1.5 rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-600 hover:bg-neutral-100 transition-colors"
-        >
-          {hasEarnings ? "Preview Empty State" : "Preview With Data"}
-        </button>
       </div>
 
       {/* ═══════════════════════════════════════════════════════════
@@ -315,14 +306,14 @@ export function ArtisanEarningsView({
       </div>
 
       {/* ═══════════════════════════════════════════════════════════
-          BOTTOM NOTICE BANNER (7% SERVICE FEE + 1% INSURANCE)
+          BOTTOM NOTICE BANNER
           ═══════════════════════════════════════════════════════════ */}
       <div className="p-4 sm:p-5 rounded-2xl bg-[#EBF1F7]/70 border border-[#CBDCE9] space-y-1">
         <p className="text-xs text-[#001B40] leading-relaxed">
-          BlueFixx charges a 7% service fee on completed jobs. Approved money moves to your withdrawable balance as soon as the customer confirms completion.
+          You keep 100% of your quoted base amount on completed jobs. Approved earnings move to your withdrawable balance as soon as the customer confirms completion.
         </p>
         <p className="text-xs text-[#001B40]/80">
-          1% professional job insurance is deducted from your take only when the service fee is.
+          Withdrawals to your verified Nigerian bank account carry ₦0 platform withdrawal fee.
         </p>
       </div>
         </>

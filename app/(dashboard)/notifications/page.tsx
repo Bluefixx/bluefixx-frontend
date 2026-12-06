@@ -30,17 +30,21 @@ export default function NotificationsPage() {
               } else if (/(OFFER_ACCEPTED|BOOKING_|ADDITION_|SCHEDULE_)/.test(rawKind)) {
                 actionUrl = "/bookings?tab=active";
               }
+              const createdDate = it.createdAt ? new Date(it.createdAt) : null;
+              const isToday =
+                createdDate &&
+                createdDate.toDateString() === new Date().toDateString();
               return {
                 id: it.id,
                 title: it.title,
                 description: it.body || it.title,
-                time: it.createdAt
-                  ? new Date(it.createdAt).toLocaleTimeString([], {
+                time: createdDate
+                  ? createdDate.toLocaleTimeString([], {
                       hour: "2-digit",
                       minute: "2-digit",
                     })
                   : "Today",
-                dateGroup: "Today",
+                dateGroup: isToday || !createdDate ? "Today" : "Earlier",
                 isRead: Boolean(it.read || it.readAt),
                 type: (it.type?.toLowerCase() as any) || "quote",
                 actionUrl,
@@ -49,7 +53,9 @@ export default function NotificationsPage() {
           );
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("Failed to load notifications:", err);
+      });
 
     const socket = getSocket();
     const onNotification = (it: any) => {

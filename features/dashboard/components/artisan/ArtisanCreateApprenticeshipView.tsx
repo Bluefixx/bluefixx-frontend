@@ -157,7 +157,7 @@ export function ArtisanCreateApprenticeshipView({
               Apprenticeship published
             </h2>
             <p className="font-sans text-xs sm:text-sm text-neutral-500 leading-relaxed">
-              {selectedTrade} · {availableSlots} slots · {durationMonths} months. Talent near Enugu can now see it and apply.
+              {selectedTrade} · {availableSlots} slots · {durationMonths} months. Talent nearby can now see it and apply.
             </p>
           </div>
 
@@ -797,7 +797,11 @@ export function ArtisanCreateApprenticeshipView({
                   const matchedTrade = catalog.find((t) =>
                     t.name.toLowerCase().includes(selectedTrade.toLowerCase())
                   );
-                  const tradeId = matchedTrade?.id || catalog[0]?.id || "welding";
+                  const tradeId = matchedTrade?.id || catalog[0]?.id;
+                  if (!tradeId) {
+                    toast.error("Unable to load trade catalog. Please try again.");
+                    return;
+                  }
                   const startsAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
                   const months = parseInt(durationMonths, 10) || 6;

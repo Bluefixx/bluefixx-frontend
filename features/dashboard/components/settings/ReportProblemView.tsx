@@ -1,78 +1,154 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { createSupportCaseApi } from "@/lib/api";
+import { getBookingsApi } from "@/lib/api/bookings";
+import { uploadMediaFile } from "@/lib/api/media";
 
 interface ReportProblemViewProps {
   onBack: () => void;
 }
+
+interface BookingOption {
+  id: string;
+  title: string;
+  artisanName: string;
+  amountNaira: number;
+  status: string;
+  quoteId?: string;
+}
+
+const CATEGORY_MAP: Record<string, "WORK_INCOMPLETE" | "POOR_QUALITY" | "NO_SHOW" | "PROPERTY_DAMAGE" | "SAFETY" | "PAYMENT" | "OTHER"> = {
+  "Work incomplete": "WORK_INCOMPLETE",
+  "Poor quality": "POOR_QUALITY",
+  "No show / Late": "NO_SHOW",
+  "Damage to property": "PROPERTY_DAMAGE",
+  "Safety concern": "SAFETY",
+  "Payment issue": "PAYMENT",
+  Other: "OTHER",
+};
 
 export function ReportProblemView({ onBack }: ReportProblemViewProps) {
   // Step: "form" | "dispute-timeline"
   const [step, setStep] = useState<"form" | "dispute-timeline">("form");
   const [selectedCategory, setSelectedCategory] = useState("Work incomplete");
   const [problemDescription, setProblemDescription] = useState("");
-  const [photoCount, setPhotoCount] = useState(3);
-  const [videoCount, setVideoCount] = useState(1);
+  const [photoMediaIds, setPhotoMediaIds] = useState<string[]>([]);
+  const [videoMediaIds, setVideoMediaIds] = useState<string[]>([]);
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [copiedTxn, setCopiedTxn] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [bookings, setBookings] = useState<BookingOption[]>([]);
+  const [selectedBookingId, setSelectedBookingId] = useState<string>("");
+  const [submittedCaseId, setSubmittedCaseId] = useState<string>("");
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const categories = [
-    "Work incomplete",
-    "Poor quality",
-    "No long service",
-    "Damage to property",
-    "Safety concern",
-    "Payment issue",
-    "Other",
-  ];
+  useEffect(() => {
+    let mounted = true;
+    getBookingsApi({ limit: 20 })
+      .then((items) => {
+        if (!mounted || !Array.isArray(items)) return;
+        const mapped: BookingOption[] = items.map((b: any) => ({
+          id: b.id,
+          title: b.service?.name || b.quote?.title || `Booking ${String(b.id).slice(0, 8)}`,
+          artisanName: b.artisan?.fullName || "Assigned Artisan",
+          amountNaira: Math.round(Number(b.total ?? b.base ?? 0) / 100),
+          status: b.status || "ACTIVE",
+          quoteId: b.quoteId || b.quote?.id,
+        }));
+        setBookings(mapped);
+        if (mapped.length > 0) {
+          setSelectedBookingId(mapped[0].id);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const selectedBooking = bookings.find((b) => b.id === selectedBookingId) || null;
+
+  const categories = Object.keys(CATEGORY_MAP);
 
   const handleCopyTransaction = () => {
-    navigator.clipboard.writeText("BFX-TXN-4475193");
+    const refText = submittedCaseId || selectedBooking?.id || "";
+    if (!refText) return;
+    navigator.clipboard.writeText(refText);
     setCopiedTxn(true);
-    toast.success("Transaction ID copied to clipboard");
+    toast.success("Reference ID copied to clipboard");
     setTimeout(() => setCopiedTxn(false), 2000);
   };
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files && files.length > 0) {
-      setPhotoCount((prev) => prev + files.length);
-      toast.success(`${files.length} photo(s) added as evidence`);
+    if (!files || files.length === 0) return;
+    setIsUploadingMedia(true);
+    try {
+      const uploaded = await Promise.all(
+        Array.from(files).map((f) => uploadMediaFile(f, "EVIDENCE"))
+      );
+      const ids = uploaded.map((u) => u.id).filter(Boolean);
+      setPhotoMediaIds((prev) => [...prev, ...ids]);
+      toast.success(`${ids.length} photo(s) uploaded as evidence`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload photo evidence.");
+    } finally {
+      setIsUploadingMedia(false);
     }
   };
 
-  const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleVideoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files && files.length > 0) {
-      setVideoCount((prev) => prev + files.length);
-      toast.success(`${files.length} video(s) added as evidence`);
+    if (!files || files.length === 0) return;
+    setIsUploadingMedia(true);
+    try {
+      const uploaded = await Promise.all(
+        Array.from(files).map((f) => uploadMediaFile(f, "EVIDENCE"))
+      );
+      const ids = uploaded.map((u) => u.id).filter(Boolean);
+      setVideoMediaIds((prev) => [...prev, ...ids]);
+      toast.success(`${ids.length} video(s) uploaded as evidence`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to upload video evidence.");
+    } finally {
+      setIsUploadingMedia(false);
     }
   };
 
   const handleSubmitReport = async (e: React.FormEvent) => {
     e.preventDefault();
+    const desc = problemDescription.trim();
+    if (desc.length < 10) {
+      toast.error("Please describe the problem in at least 10 characters.");
+      return;
+    }
     setIsSubmitting(true);
 
     try {
-      await createSupportCaseApi({
-        category: "DISPUTE",
-        subject: `Dispute: ${selectedCategory}`,
-        description: problemDescription || `Issue reported: ${selectedCategory}`,
-        bookingId: "BFX-BK-20541",
+      const created = await createSupportCaseApi({
+        kind: selectedBooking ? "DISPUTE" : "SUPPORT",
+        category: CATEGORY_MAP[selectedCategory] || "OTHER",
+        description: desc,
+        ...(selectedBooking ? { bookingId: selectedBooking.id } : {}),
+        mediaIds: [...photoMediaIds, ...videoMediaIds].slice(0, 8),
       });
-    } catch {
-      // Graceful fallback
+      setSubmittedCaseId(created?.id || "");
+      setStep("dispute-timeline");
+      toast.success(
+        selectedBooking
+          ? "Dispute report filed. Escrow release frozen."
+          : "Support case filed. Our team will respond shortly."
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit problem report.");
+    } finally {
+      setIsSubmitting(false);
     }
-
-    setIsSubmitting(false);
-    setStep("dispute-timeline");
-    toast.success("Dispute report filed. Escrow release frozen.");
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -149,7 +225,7 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
 
                 <div className="flex items-center justify-between text-neutral-600">
                   <span>Evidence</span>
-                  <span className="font-medium text-neutral-800">{photoCount} photos · {videoCount} video</span>
+                  <span className="font-medium text-neutral-800">{photoMediaIds.length} photos · {videoMediaIds.length} video</span>
                 </div>
 
                 <div className="flex items-center justify-between text-neutral-600">
@@ -233,10 +309,12 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
             {/* Secured Balance Card */}
             <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs space-y-1">
               <span className="text-[11px] font-bold text-amber-600 uppercase tracking-wider block">
-                Overdue
+                Case {submittedCaseId ? `#${submittedCaseId.slice(0, 8)}` : "Opened"}
               </span>
               <h3 className="font-heading font-bold text-sm text-[#001B40]">
-                Your ₦120,000 stays secured
+                {selectedBooking && selectedBooking.amountNaira > 0
+                  ? `Your ₦${selectedBooking.amountNaira.toLocaleString()} stays secured`
+                  : "Escrow protection active"}
               </h3>
               <p className="text-xs text-neutral-500 leading-relaxed pt-1">
                 Nothing is released to the artisan while a report is open.
@@ -251,11 +329,8 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
 
               <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200/60 text-xs text-neutral-600 space-y-2">
                 <p className="leading-relaxed">
-                  We have paused the release of ₦120,000 and asked Emeka to respond with photos of the sink base. No further payment is required from you.
+                  We have received your report{selectedBooking ? ` for ${selectedBooking.title}` : ""}. A Bluefixx support specialist will review your evidence and respond within 24 hours.
                 </p>
-                <span className="text-[11px] text-neutral-400 block pt-1 border-t border-neutral-200/60">
-                  21/08/26 · Bluefixx Support · 12:10pm
-                </span>
               </div>
 
               <div className="space-y-2.5 pt-1">
@@ -266,12 +341,14 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
                   Contact support
                 </Link>
 
-                <Link
-                  href="/messages?conversation=emeka"
-                  className="block w-full py-2.5 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 font-semibold text-xs text-center rounded-xl transition-colors"
-                >
-                  Message Artisan
-                </Link>
+                {selectedBooking?.quoteId && (
+                  <Link
+                    href={`/messages?quoteId=${selectedBooking.quoteId}`}
+                    className="block w-full py-2.5 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 font-semibold text-xs text-center rounded-xl transition-colors"
+                  >
+                    Message Artisan
+                  </Link>
+                )}
               </div>
             </div>
           </div>
@@ -327,7 +404,9 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
           {/* Blue Guarantee Notice Box */}
           <div className="p-4 rounded-2xl bg-[#EBF1F7]/80 border border-blue-100 text-xs text-neutral-600 space-y-1">
             <span className="font-bold text-[#001B40] block">
-              Your ₦120,000 stays held
+              {selectedBooking && selectedBooking.amountNaira > 0
+                ? `Your ₦${selectedBooking.amountNaira.toLocaleString()} stays held`
+                : "Your escrow payment stays protected"}
             </span>
             <p className="leading-relaxed">
               Nothing is released to the artisan while a problem report is open. A Bluefixx agent reviews it within 24 hours.
@@ -335,6 +414,25 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
           </div>
 
           <form onSubmit={handleSubmitReport} className="space-y-5">
+            {bookings.length > 0 && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#001B40]">
+                  Related booking
+                </label>
+                <select
+                  value={selectedBookingId}
+                  onChange={(e) => setSelectedBookingId(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs sm:text-sm text-neutral-800 bg-white focus:outline-hidden focus:border-[#001B40]"
+                >
+                  <option value="">General issue (no specific booking)</option>
+                  {bookings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.title} · {b.artisanName} ({b.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {/* Category selection */}
             <div className="space-y-2">
               <label className="block text-xs font-bold text-[#001B40]">
@@ -393,7 +491,9 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
                     <polyline points="21 15 16 10 5 21" />
                   </svg>
                   <span className="font-semibold text-xs text-neutral-700">Add photos</span>
-                  <span className="text-[10px] text-neutral-400">{photoCount} attached</span>
+                  <span className="text-[10px] text-neutral-400">
+                    {isUploadingMedia ? "Uploading..." : `${photoMediaIds.length} attached`}
+                  </span>
                 </button>
 
                 <button
@@ -406,7 +506,9 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
                     <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
                   </svg>
                   <span className="font-semibold text-xs text-neutral-700">Add video</span>
-                  <span className="text-[10px] text-neutral-400">{videoCount} attached</span>
+                  <span className="text-[10px] text-neutral-400">
+                    {isUploadingMedia ? "Uploading..." : `${videoMediaIds.length} attached`}
+                  </span>
                 </button>
               </div>
             </div>
@@ -427,44 +529,56 @@ export function ReportProblemView({ onBack }: ReportProblemViewProps) {
         {/* Right Info Cards */}
         <div className="lg:col-span-5 space-y-4">
           {/* Active Job Card */}
-          <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-heading font-bold text-sm text-[#001B40]">
-                  Bathroom Plumbing Repair
-                </h3>
-                <p className="text-xs text-neutral-400">
-                  Emeka Okafor · Plumbing
-                </p>
+          {selectedBooking ? (
+            <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="font-heading font-bold text-sm text-[#001B40]">
+                    {selectedBooking.title}
+                  </h3>
+                  <p className="text-xs text-neutral-400">
+                    {selectedBooking.artisanName}
+                  </p>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-xs">
+                  {selectedBooking.status}
+                </span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-xs">
-                Secured
-              </span>
-            </div>
 
-            <div className="pt-2 border-t border-neutral-100 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-400">Amount held</span>
-                <span className="font-bold text-[#001B40]">₦120,000</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-400">Transaction</span>
-                <div className="flex items-center gap-1">
-                  <span className="font-mono text-neutral-700">BFX-TXN-4475193</span>
-                  <button
-                    type="button"
-                    onClick={handleCopyTransaction}
-                    className="p-1 text-neutral-400 hover:text-neutral-700"
-                  >
-                    <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                    </svg>
-                  </button>
+              <div className="pt-2 border-t border-neutral-100 space-y-2 text-xs">
+                {selectedBooking.amountNaira > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-neutral-400">Amount</span>
+                    <span className="font-bold text-[#001B40]">
+                      ₦{selectedBooking.amountNaira.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-400">Booking ID</span>
+                  <div className="flex items-center gap-1">
+                    <span className="font-mono text-neutral-700">
+                      {selectedBooking.id.slice(0, 12)}...
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyTransaction}
+                      className="p-1 text-neutral-400 hover:text-neutral-700"
+                    >
+                      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs text-xs text-neutral-500">
+              No active bookings found. You can still submit a general support report using this form.
+            </div>
+          )}
 
           {/* What Happens Next Card */}
           <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs space-y-3 text-xs text-neutral-600">

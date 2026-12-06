@@ -15,8 +15,10 @@ export function TransactionPinView({
 }: TransactionPinViewProps) {
   // Sub-step: "loading" | "create" | "confirm" | "success" | "configured"
   const [subStep, setSubStep] = useState<"loading" | "create" | "confirm" | "success" | "configured">("loading");
+  const [currentPin, setCurrentPin] = useState<string[]>(["", "", "", ""]);
   const [createPin, setCreatePin] = useState<string[]>(["", "", "", ""]);
   const [confirmPin, setConfirmPin] = useState<string[]>(["", "", "", ""]);
+  const [isChangingExistingPin, setIsChangingExistingPin] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -24,10 +26,12 @@ export function TransactionPinView({
     getAccountProfileApi()
       .then((profile) => {
         if (!mounted) return;
-        const isConfigured = Boolean((profile as any)?.settings?.pinConfigured);
+        const isConfigured = Boolean((profile as any)?.settings?.pinConfigured ?? (profile as any)?.hasPin);
         if (isConfigured) {
+          setIsChangingExistingPin(true);
           setSubStep("configured");
         } else {
+          setIsChangingExistingPin(false);
           setSubStep("create");
         }
       })
@@ -98,10 +102,20 @@ export function TransactionPinView({
       return;
     }
 
+    if (isChangingExistingPin && currentPin.some((d) => !d)) {
+      toast.error("Please enter your current 4-digit PIN.");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const res = await setTransactionPinApi({ pin: pin1 });
+      const res = await setTransactionPinApi({
+        pin: pin1,
+        ...(isChangingExistingPin ? { currentPin: currentPin.join("") } : {}),
+      });
       toast.success(res?.message || "Transaction PIN saved successfully");
+      setIsChangingExistingPin(true);
+      setCurrentPin(["", "", "", ""]);
       setSubStep("success");
       onPinConfigured();
     } catch (err: any) {
@@ -171,6 +185,8 @@ export function TransactionPinView({
               <button
                 type="button"
                 onClick={() => {
+                  setIsChangingExistingPin(true);
+                  setCurrentPin(["", "", "", ""]);
                   setCreatePin(["", "", "", ""]);
                   setConfirmPin(["", "", "", ""]);
                   setSubStep("create");
@@ -339,6 +355,35 @@ export function TransactionPinView({
                 />
               ))}
             </div>
+
+            {isChangingExistingPin && (
+              <div className="space-y-2 pt-2">
+                <p className="text-xs font-semibold text-[#001B40]">
+                  Enter your current 4-digit PIN to authorize this change
+                </p>
+                <div className="flex justify-center gap-3 sm:gap-4">
+                  {currentPin.map((digit, idx) => (
+                    <input
+                      key={`cur-${idx}`}
+                      id={`current-pin-${idx}`}
+                      type="password"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => {
+                        const char = e.target.value.replace(/[^0-9]/g, "").slice(-1);
+                        const next = [...currentPin];
+                        next[idx] = char;
+                        setCurrentPin(next);
+                        if (char && idx < 3) {
+                          document.getElementById(`current-pin-${idx + 1}`)?.focus();
+                        }
+                      }}
+                      className="w-12 h-12 rounded-2xl border-2 border-neutral-200 text-center text-xl font-bold text-[#001B40] focus:border-[#001B40] focus:outline-hidden transition-colors"
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
 
             <p className="text-xs text-neutral-400">
               Use your keyboard to enter a 4-digit PIN.

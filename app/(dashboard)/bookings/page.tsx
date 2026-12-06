@@ -60,8 +60,9 @@ function BookingsPageContent() {
             setSelectedCompletedBookingId(completedRes.value[0].id);
           }
         }
-      } catch {
-        // Fallback silently
+      } catch (err) {
+        console.error("Failed to load bookings:", err);
+        if (mounted) toast.error("Could not load bookings.");
       }
     }
     fetchBookings();
@@ -152,9 +153,9 @@ function BookingsPageContent() {
               setActiveViewMode("tracker");
             }}
           />
-        ) : activeViewMode === "tracker" ? (
+        ) : activeViewMode === "tracker" && selectedActiveBookingId ? (
           <JobProgressTrackerView
-            jobId={selectedActiveBookingId || "BFX-20481"}
+            jobId={selectedActiveBookingId}
             onBack={() => setActiveViewMode("list")}
             onPaymentReleased={() => {
               if (selectedActiveBookingId) {
@@ -250,7 +251,8 @@ function BookingsPageContent() {
           completedBookingsList[0];
         const releasedBase = Number(releasedBooking?.base || 0);
         const releasedFee = Number(releasedBooking?.fee || 0);
-        const releasedNet = Math.max(0, releasedBase - releasedFee);
+        const releasedTotal = Number((releasedBooking as any)?.total || releasedBase + releasedFee);
+        const releasedNet = releasedBase;
         const releasedTitle =
           releasedBooking?.title ||
           releasedBooking?.service?.name ||
@@ -265,8 +267,8 @@ function BookingsPageContent() {
             jobId={releasedBooking?.id}
             jobTitle={releasedTitle}
             artisanName={releasedArtisan}
-            totalAmount={releasedBooking ? formatNaira(releasedBase, true) : "₦0"}
-            serviceFee={releasedBooking ? `-${formatNaira(releasedFee, true)}` : "₦0"}
+            totalAmount={releasedBooking ? formatNaira(releasedTotal, true) : "₦0"}
+            serviceFee={releasedBooking ? formatNaira(releasedFee, true) : "₦0"}
             artisanEarnings={releasedBooking ? formatNaira(releasedNet, true) : "₦0"}
             transactionId={
               releasedBooking?.id
@@ -285,9 +287,9 @@ function BookingsPageContent() {
             onLeaveReview={() => setCompletedViewMode("rate-artisan")}
             onFileWarrantyClaim={() => setCompletedViewMode("warranty-claim")}
           />
-        ) : completedViewMode === "rate-artisan" ? (
+        ) : completedViewMode === "rate-artisan" && selectedCompletedBookingId ? (
           <RateArtisanView
-            bookingId={selectedCompletedBookingId || "BFX-BK-20541"}
+            bookingId={selectedCompletedBookingId}
             onBack={() => setCompletedViewMode("list")}
             onSubmitSuccess={() => setCompletedViewMode("list")}
           />

@@ -55,7 +55,7 @@ export type BookingStageStatus =
   | "CANCELLED"
   | "DISPUTED";
 
-export type TrainingProgramStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
+export type TrainingProgramStatus = "DRAFT" | "PUBLISHED" | "PAUSED" | "CLOSED";
 
 export type TrainingApplicationStatus =
   | "SUBMITTED"
@@ -408,11 +408,15 @@ export interface DeclineJobPayload {
 export interface ArtisanRequestsResponse {
   items: Array<{
     id: string;
-    jobId?: string;
+    jobId?: string | null;
     title: string;
-    serviceName: string;
+    service?: { id: string; name: string } | null;
+    serviceName?: string;
     customer: ArtisanJobCustomerSummary;
     budget?: MonetaryString;
+    budgetMinimum?: MonetaryString | null;
+    budgetMaximum?: MonetaryString | null;
+    address?: string | null;
     area?: string;
     status: string;
     createdAt: string;

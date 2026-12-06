@@ -27,7 +27,7 @@ export async function updateAccountProfileApi(
     ...(payload.photoId || payload.avatarId
       ? { photoId: payload.photoId || payload.avatarId }
       : {}),
-    language: payload.language || "en",
+    ...(payload.language ? { language: payload.language } : {}),
     ...(payload.emergencyName
       ? { emergencyName: payload.emergencyName }
       : payload.emergencyContact?.name
@@ -37,6 +37,12 @@ export async function updateAccountProfileApi(
       ? { emergencyPhone: payload.emergencyPhone }
       : payload.emergencyContact?.phone
       ? { emergencyPhone: payload.emergencyContact.phone }
+      : {}),
+    ...(payload.emailNotifications !== undefined
+      ? { emailNotifications: payload.emailNotifications }
+      : {}),
+    ...(payload.smsNotifications !== undefined
+      ? { smsNotifications: payload.smsNotifications }
       : {}),
   };
   return apiClient.patch<AccountProfile>("/account", body);
@@ -129,6 +135,7 @@ export async function confirmSecurityChallengeApi(payload: {
   challengeId: string;
   code: string;
   purpose: "EMAIL_CHANGE" | "PIN_RESET" | "DELETE";
+  newPin?: string;
 }): Promise<{ verified: boolean }> {
   return apiClient.post<{ verified: boolean }>("/account/challenges/confirm", payload);
 }
@@ -160,7 +167,7 @@ export async function getAccountRolesApi(): Promise<UserRoleInfo[]> {
  * Enroll in a new user role
  */
 export async function enrollAccountRoleApi(
-  role: "CUSTOMER" | "ARTISAN" | "LEARNER"
+  role: "CUSTOMER" | "ARTISAN" | "TALENT" | "LEARNER"
 ): Promise<RoleSwitchResponse> {
   return apiClient.post<RoleSwitchResponse>("/account/roles", { role });
 }
@@ -169,7 +176,7 @@ export async function enrollAccountRoleApi(
  * Switch the active role
  */
 export async function switchActiveRoleApi(
-  role: "CUSTOMER" | "ARTISAN" | "LEARNER"
+  role: "CUSTOMER" | "ARTISAN" | "TALENT" | "LEARNER" | "ADMIN"
 ): Promise<RoleSwitchResponse> {
   return apiClient.patch<RoleSwitchResponse>("/account/active-role", { role });
 }

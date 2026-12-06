@@ -372,15 +372,6 @@ export function ArtisanFindJobsView({
               </button>
             )}
           </div>
-
-          {/* Quick Toggle for Empty State Testing */}
-          <button
-            type="button"
-            onClick={() => setForceEmptyState(!forceEmptyState)}
-            className="text-[11px] font-semibold text-neutral-400 hover:text-neutral-700 underline"
-          >
-            {forceEmptyState ? "Show listings" : "Preview empty state"}
-          </button>
         </div>
 
         <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#001B40] tracking-tight">

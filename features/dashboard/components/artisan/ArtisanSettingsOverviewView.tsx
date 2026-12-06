@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import { useAuth } from "@/lib/stores/auth-store";
+import { requestSecurityChallengeApi, confirmSecurityChallengeApi } from "@/lib/api/account";
 import {
   getAccountApi,
   getArtisanOwnProfileApi,
@@ -103,9 +104,12 @@ export function ArtisanSettingsOverviewView({
   const referralEarned = referral?.earnedTotal ? formatNaira(referral.earnedTotal, true) : "₦0";
   const supportPhone = account?.contacts?.supportPhone;
 
-  const { logout } = useAuth();
+  const { logout, resetAuth } = useAuth();
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteChallengeId, setDeleteChallengeId] = useState<string | null>(null);
+  const [deleteOtpCode, setDeleteOtpCode] = useState("");
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const handleConfirmLogout = async () => {
     setShowLogoutModal(false);
@@ -118,9 +122,35 @@ export function ArtisanSettingsOverviewView({
     }
   };
 
-  const handleConfirmDelete = () => {
-    setShowDeleteModal(false);
-    toast.error("Account deletion requested. Please contact support to finalize.");
+  const handleConfirmDelete = async () => {
+    setIsDeleting(true);
+    try {
+      if (!deleteChallengeId) {
+        const res = await requestSecurityChallengeApi("DELETE");
+        setDeleteChallengeId(res.challengeId);
+        toast.success("Verification code sent to your phone/email.");
+      } else {
+        if (deleteOtpCode.length < 4) {
+          toast.error("Please enter the verification code.");
+          return;
+        }
+        await confirmSecurityChallengeApi({
+          challengeId: deleteChallengeId,
+          code: deleteOtpCode,
+          purpose: "DELETE",
+        });
+        setShowDeleteModal(false);
+        setDeleteChallengeId(null);
+        setDeleteOtpCode("");
+        resetAuth();
+        toast.success("Your account has been deleted.");
+        window.location.href = "/login";
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to process account deletion.");
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -637,22 +667,40 @@ export function ArtisanSettingsOverviewView({
               Delete BlueFixx account?
             </h3>
             <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
-              This permanently removes your jobs, reviews, certificates and apprenticeship. Withdraw your {displayWallet} balance first. This cannot be undone.
+              {deleteChallengeId
+                ? "Enter the 6-digit verification code sent to your phone/email to permanently delete your account."
+                : `This permanently removes your jobs, reviews, certificates and apprenticeship. Withdraw your ${displayWallet} balance first. This cannot be undone.`}
             </p>
+            {deleteChallengeId && (
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Enter 6-digit OTP"
+                value={deleteOtpCode}
+                onChange={(e) => setDeleteOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono tracking-widest text-center text-[#0F1115] focus:outline-hidden focus:border-[#001B40]"
+              />
+            )}
             <div className="flex gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setShowDeleteModal(false)}
+                onClick={() => {
+                  setShowDeleteModal(false);
+                  setDeleteChallengeId(null);
+                  setDeleteOtpCode("");
+                }}
                 className="flex-1 py-3 rounded-xl border border-neutral-200 text-xs sm:text-sm font-semibold text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={isDeleting}
                 onClick={handleConfirmDelete}
-                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer shadow-xs"
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer shadow-xs"
               >
-                Delete account
+                {isDeleting ? "Processing..." : deleteChallengeId ? "Confirm Delete" : "Send Code"}
               </button>
             </div>
           </div>

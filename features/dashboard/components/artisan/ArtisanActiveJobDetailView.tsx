@@ -242,14 +242,12 @@ export function ArtisanActiveJobDetailView({
   const additionalTotal = numExtraLabour + numExtraMaterials;
   const originalApprovedAmount = booking ? koboToNaira(booking.base) : 0;
   const newGrandTotal = originalApprovedAmount + additionalTotal;
-  const isAdditionalCostReady = extraReason.trim().length > 0 && additionalTotal > 0;
+  const isAdditionalCostReady = extraReason.trim().length >= 10 && additionalTotal > 0;
 
   const customerName = booking?.customer?.fullName || "Customer";
   const jobTitle = booking?.title || booking?.jobTitle || booking?.service?.name || "Active Job";
   const bookingCode = resolvedBookingId ? `BF-${resolvedBookingId.slice(0, 6).toUpperCase()}` : "BF-BOOKING";
-  const netPayoutAmount = booking
-    ? Math.max(0, koboToNaira(booking.base) - koboToNaira(booking.fee))
-    : 0;
+  const netPayoutAmount = booking ? koboToNaira(booking.base) : 0;
 
   const handleSendExtraCost = async () => {
     if (!resolvedBookingId || !isAdditionalCostReady) return;
@@ -995,9 +993,9 @@ export function ArtisanActiveJobDetailView({
                         <span className="font-medium text-neutral-800">{bookingCode}</span>
                       </div>
                       <div className="flex items-center justify-between text-neutral-500">
-                        <span>Platform fee</span>
-                        <span className="font-medium text-red-500">
-                          -{booking ? formatNaira(booking.fee, true) : "₦0"}
+                        <span>Customer platform fee</span>
+                        <span className="font-medium text-neutral-600">
+                          {booking ? formatNaira(booking.fee, true) : "₦0"} (paid by customer)
                         </span>
                       </div>
                       <div className="pt-2 border-t border-neutral-200 flex items-center justify-between font-extrabold text-sm text-[#001B40]">
@@ -1009,16 +1007,8 @@ export function ArtisanActiveJobDetailView({
                     </>
                   ) : (
                     <>
-                      {booking && koboToNaira(booking.fee) > 0 && (
-                        <div className="flex items-center justify-between text-neutral-500">
-                          <span>Platform fee</span>
-                          <span className="font-medium text-red-500">
-                            -{formatNaira(booking.fee, true)}
-                          </span>
-                        </div>
-                      )}
                       <div className="flex items-center justify-between text-[11px] text-emerald-700 font-semibold pt-1">
-                        <span>You receive</span>
+                        <span>You receive (100% of quote)</span>
                         <span>{formatNaira(netPayoutAmount)}</span>
                       </div>
                     </>

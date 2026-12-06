@@ -417,9 +417,9 @@ function ArtisanHomeViewContent({
     return (
       <ArtisanQuoteFormView
         jobId={selectedJob?.id}
-        jobTitle={selectedJob?.title || "Kitchen Plumbing Repair"}
-        customerName={selectedJob?.customerName || "Daniel C."}
-        customerBudget={selectedJob?.budget || "₦25,000 - ₦50,000"}
+        jobTitle={selectedJob?.title || "Service Request"}
+        customerName={selectedJob?.customerName || "Customer"}
+        customerBudget={selectedJob?.budget || "Negotiable"}
         onBack={() => {
           if (selectedJob) setCurrentView("job-detail");
           else setCurrentView("dashboard");
@@ -586,7 +586,7 @@ function ArtisanHomeViewContent({
         onBackToDashboard={() => setCurrentView("dashboard")}
         onNavigateToEarnings={() => setCurrentView("earnings")}
         onNavigateToTalent={() => setCurrentView("apprenticeships-hub")}
-        onNavigateToNotifications={() => toast("Opening notifications...")}
+        onNavigateToNotifications={() => setCurrentView("notifications")}
         onNavigateToSettings={() => setCurrentView("settings-overview")}
       />
     );
@@ -797,10 +797,23 @@ function ArtisanHomeViewContent({
 
           <div className="pt-2 border-t border-neutral-100 flex items-center gap-3">
             <div className="w-48 bg-neutral-100 rounded-full h-2 overflow-hidden">
-              <div className="bg-[#001B40] h-full rounded-full w-1/4" />
+              <div
+                className="bg-[#001B40] h-full rounded-full transition-all"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round(
+                      (((dashboardData?.onboarding as any)?.completedSteps ?? 1) /
+                        ((dashboardData?.onboarding as any)?.totalSteps ?? 5)) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
             </div>
             <span className="font-sans text-xs font-medium text-neutral-400">
-              1 of 4 steps done
+              {(dashboardData?.onboarding as any)?.completedSteps ?? 1} of{" "}
+              {(dashboardData?.onboarding as any)?.totalSteps ?? 5} steps done
             </span>
           </div>
         </div>
@@ -830,10 +843,23 @@ function ArtisanHomeViewContent({
 
           <div className="pt-2 border-t border-amber-200/60 flex items-center gap-3">
             <div className="w-48 bg-amber-200/80 rounded-full h-2 overflow-hidden">
-              <div className="bg-amber-700 h-full rounded-full w-3/4" />
+              <div
+                className="bg-amber-700 h-full rounded-full transition-all"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round(
+                      (((dashboardData?.onboarding as any)?.completedSteps ?? 4) /
+                        ((dashboardData?.onboarding as any)?.totalSteps ?? 5)) *
+                        100
+                    )
+                  )}%`,
+                }}
+              />
             </div>
             <span className="font-sans text-xs font-medium text-amber-900">
-              3 of 4 steps done · awaiting review
+              {(dashboardData?.onboarding as any)?.completedSteps ?? 4} of{" "}
+              {(dashboardData?.onboarding as any)?.totalSteps ?? 5} steps done · awaiting review
             </span>
           </div>
         </div>
@@ -886,7 +912,7 @@ function ArtisanHomeViewContent({
         <div className="flex items-center gap-4">
           <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-white shadow-xs bg-neutral-100 shrink-0">
             <Image
-              src="/images/david.jpg"
+              src={user?.avatarUrl || "/images/workers.png"}
               alt={userName}
               fill
               className="object-cover"
@@ -897,7 +923,7 @@ function ArtisanHomeViewContent({
               {isVerified ? "Verified artisan" : "Not yet verified"}
             </span>
             <span className="font-heading font-extrabold text-base sm:text-lg text-[#0F1115]">
-              {user?.fullName || "John Obiora"}
+              {user?.fullName || "Artisan"}
             </span>
           </div>
         </div>
@@ -971,8 +997,6 @@ function ArtisanHomeViewContent({
           <span className="font-heading font-extrabold text-2xl sm:text-3xl text-[#0F1115]">
             {dashboardData?.profile?.ratingCount && dashboardData.profile.ratingCount > 0
               ? (dashboardData.profile.ratingTotal / dashboardData.profile.ratingCount).toFixed(1)
-              : isVerified
-              ? "4.8"
               : "New"}
           </span>
         </div>
@@ -1028,7 +1052,15 @@ function ArtisanHomeViewContent({
           </h2>
           <button
             type="button"
-            onClick={() => setCurrentView("active-job-detail")}
+            onClick={() => {
+              const firstActive = dashboardData?.activeJobs?.[0];
+              if (firstActive?.id) {
+                setSelectedBookingId(firstActive.id);
+                setCurrentView("active-job-detail");
+              } else {
+                setCurrentView("jobs-list");
+              }
+            }}
             className="text-xs font-bold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
           >
             Manage
@@ -1041,6 +1073,7 @@ function ArtisanHomeViewContent({
               <div
                 key={job.id}
                 onClick={() => {
+                  setSelectedBookingId(job.id);
                   setSelectedJob({
                     id: job.id,
                     code: `BFX-${job.id.slice(0, 5).toUpperCase()}`,
@@ -1057,12 +1090,12 @@ function ArtisanHomeViewContent({
                     budget: "In escrow",
                     urgency: "Scheduled",
                     customerName: job.customer?.fullName || "Customer",
-                    customerLocation: "Enugu, Nigeria",
-                    distance: "2.5 km away",
-                    driveTime: "10 mins",
-                    photoUrl: "/images/workers.png",
-                    photoCaption: "Job site photo",
-                    audioDuration: "0:30",
+                    customerLocation: (job as any).address?.address || "Confirmed location",
+                    distance: "Nearby",
+                    driveTime: "—",
+                    photoUrl: "",
+                    photoCaption: "",
+                    audioDuration: "",
                     questions: [],
                   });
                   setCurrentView("active-job-detail");

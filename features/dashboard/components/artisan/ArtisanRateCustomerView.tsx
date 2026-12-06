@@ -19,8 +19,8 @@ const FEEDBACK_TAGS = [
   "Punctual",
   "Paid on time",
   "Respectful",
-  "Good tea",
-  "Clear problem",
+  "Easy to find",
+  "Clear brief",
 ];
 
 export function ArtisanRateCustomerView({

@@ -65,8 +65,8 @@ function mapOfferToDetailedQuote(
     artisanName: `Artisan #${(quote.artisanId || offer.authorId).slice(0, 6).toUpperCase()}`,
     avatarUrl: "/images/workers.png",
     role: "Verified Artisan",
-    rating: 4.8,
-    completedJobs: 0,
+    rating: Number((quote as any).artisan?.rating ?? 0),
+    completedJobs: Number((quote as any).artisan?.completedJobs ?? 0),
     distance: "Nearby",
     totalQuote: totalNaira,
     labour: labourNaira,
@@ -200,7 +200,11 @@ export default function CompareQuotesView({
   const quotes = [...loadedQuotes].sort((a, b) => {
     if (activeFilter === "lowest-price") return a.totalQuote - b.totalQuote;
     if (activeFilter === "highest-rated") return b.rating - a.rating;
-    if (activeFilter === "closest") return parseFloat(a.distance) - parseFloat(b.distance);
+    if (activeFilter === "closest") {
+      const da = parseFloat(a.distance);
+      const db = parseFloat(b.distance);
+      return (isNaN(da) ? Number.MAX_SAFE_INTEGER : da) - (isNaN(db) ? Number.MAX_SAFE_INTEGER : db);
+    }
     if (activeFilter === "fastest") return parseInt(a.duration, 10) - parseInt(b.duration, 10);
     return 0;
   });

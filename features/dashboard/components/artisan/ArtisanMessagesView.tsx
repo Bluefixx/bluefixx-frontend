@@ -18,6 +18,12 @@ import {
 } from "@/lib/api/talent";
 import { getSocket, emitWithAck } from "@/lib/realtime/socket";
 import { uploadMediaFile } from "@/lib/api/media";
+import { getQuoteByIdApi } from "@/lib/api/quotes";
+import {
+  openSupportChatApi,
+  getSupportCaseMessagesApi,
+  sendSupportCaseMessageApi,
+} from "@/lib/api/support";
 import { ChatAttachments, extractChatAttachments } from "@/components/chat/ChatAttachments";
 import type { ChatMessageAttachment } from "@/types/customer";
 import { LiveNegotiationPanel } from "@/features/dashboard/components/LiveNegotiationPanel";
@@ -67,6 +73,8 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [viewingJobBooking, setViewingJobBooking] = useState(false);
+  const [quoteBookingDetail, setQuoteBookingDetail] = useState<any | null>(null);
+  const [supportCaseId, setSupportCaseId] = useState<string | null>(null);
   const [inputText, setInputText] = useState("");
   const [chatMessages, setChatMessages] = useState<ArtisanMessage[]>([]);
   const messagesEndRef = React.useRef<HTMLDivElement | null>(null);
@@ -413,18 +421,20 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
         toast.error("Message could not be sent.");
       });
     } else if (activeThread.kind === "support") {
-      setTimeout(() => {
-        setChatMessages((prev) => [
-          ...prev,
-          {
-            id: `sup-${Date.now()}`,
-            sender: "support",
-            senderName: "BlueFixx Support",
-            text: "Thank you for contacting BlueFixx Support. An agent will follow up shortly.",
-            time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ]);
-      }, 1000);
+      (async () => {
+        try {
+          let cid = supportCaseId;
+          if (!cid) {
+            const opened = await openSupportChatApi();
+            cid = opened?.id || opened?.conversationId || null;
+            if (cid) setSupportCaseId(cid);
+          }
+          if (!cid) throw new Error("Support conversation unavailable.");
+          await sendSupportCaseMessageApi(cid, textToSend);
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : "Failed to send support message.");
+        }
+      })();
     }
   };
 
@@ -569,10 +579,65 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
     t.subtitle.toLowerCase().includes(searchQuery.trim().toLowerCase())
   );
 
+  useEffect(() => {
+    if (!viewingJobBooking || !activeThread?.quoteId) return;
+    let mounted = true;
+    getQuoteByIdApi(activeThread.quoteId)
+      .then((q) => {
+        if (mounted) setQuoteBookingDetail(q);
+      })
+      .catch(() => {
+        if (mounted) toast.error("Could not load quote details.");
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [viewingJobBooking, activeThread?.quoteId]);
+
+  useEffect(() => {
+    if (activeThread?.kind !== "support") return;
+    let mounted = true;
+    openSupportChatApi()
+      .then(async (res) => {
+        if (!mounted) return;
+        const cid = res?.id || res?.conversationId;
+        if (!cid) return;
+        setSupportCaseId(cid);
+        const msgs = await getSupportCaseMessagesApi(cid);
+        if (!mounted || !Array.isArray(msgs)) return;
+        setChatMessages(
+          msgs.map((m) => ({
+            id: m.id,
+            sender: m.senderRole === "SUPPORT" ? "support" : "artisan",
+            senderName: m.senderRole === "SUPPORT" ? "BlueFixx Support" : user?.fullName || "You",
+            text: m.text,
+            attachments: extractChatAttachments(m as any),
+            time: m.createdAt
+              ? new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : "Recent",
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [activeThread?.kind, user?.fullName]);
+
   // ══════════════════════════════════════════════════════════════
   // SUBVIEW: JOB BOOKING DETAIL (Screenshot 4 Right)
   // ═══════════════════════════════════════════════════════════
   if (viewingJobBooking) {
+    const latestOffer = quoteBookingDetail?.offers?.[0];
+    const totalNaira = latestOffer
+      ? Math.round(Number(latestOffer.base || latestOffer.amount || 0) / 100)
+      : 0;
+    const labourNaira = latestOffer?.labour ? Math.round(Number(latestOffer.labour) / 100) : 0;
+    const materialsList: Array<{ name: string; amount: number; supplier?: string }> =
+      Array.isArray(latestOffer?.materials) ? latestOffer.materials : [];
+    const warrantyDays = latestOffer?.warrantyDays ?? (latestOffer?.warrantyMonths ? latestOffer.warrantyMonths * 30 : 0);
+    const durationDays = latestOffer?.durationDays ?? 0;
+
     return (
       <div className="max-w-4xl mx-auto py-6 px-4 sm:px-6 select-none animate-in fade-in duration-200 space-y-6">
         <div>
@@ -590,7 +655,7 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
             Job booking
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 font-medium mt-0.5">
-            Booking #BF-304 · Leak repair · Chiamaka Obi
+            {quoteBookingDetail?.title || activeThread?.subtitle || "Quote"} · {activeThread?.peerName || "Customer"}
           </p>
         </div>
 
@@ -600,10 +665,12 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
           <div className="bg-[#001B40] text-white px-6 sm:px-8 py-5 flex items-center justify-between">
             <div>
               <span className="text-xs text-neutral-300 font-medium block">Offer</span>
-              <span className="text-2xl sm:text-3xl font-heading font-extrabold">₦43,500</span>
+              <span className="text-2xl sm:text-3xl font-heading font-extrabold">
+                {totalNaira > 0 ? `₦${totalNaira.toLocaleString()}` : "Pending quote"}
+              </span>
             </div>
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-neutral-800 text-neutral-200 border border-neutral-700">
-              Closed
+              {quoteBookingDetail?.status || "Active"}
             </span>
           </div>
 
@@ -612,55 +679,51 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
             {/* Labour */}
             <div className="flex items-center justify-between text-xs sm:text-sm pb-4 border-b border-neutral-100">
               <span className="text-neutral-600 font-medium">Labour</span>
-              <span className="font-heading font-bold text-[#0F1115]">₦24,000</span>
+              <span className="font-heading font-bold text-[#0F1115]">
+                ₦{labourNaira.toLocaleString()}
+              </span>
             </div>
 
             {/* Materials */}
-            <div className="space-y-3 pb-4 border-b border-neutral-100">
-              <span className="text-xs sm:text-sm text-neutral-600 font-medium block">Materials</span>
-              <div className="flex items-center justify-between text-xs pl-3">
-                <span className="text-neutral-700">
-                  PPR pipe & fittings (2m) <span className="text-neutral-400 font-normal">(You supply)</span>
-                </span>
-                <span className="font-heading font-bold text-[#0F1115]">₦6,500</span>
+            {materialsList.length > 0 && (
+              <div className="space-y-3 pb-4 border-b border-neutral-100">
+                <span className="text-xs sm:text-sm text-neutral-600 font-medium block">Materials</span>
+                {materialsList.map((m, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-xs pl-3">
+                    <span className="text-neutral-700">
+                      {m.name}{" "}
+                      <span className="text-neutral-400 font-normal">
+                        ({m.supplier === "CUSTOMER" ? "Customer supplies" : "You supply"})
+                      </span>
+                    </span>
+                    <span className="font-heading font-bold text-[#0F1115]">
+                      ₦{Math.round(Number(m.amount || 0) / 100).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center justify-between text-xs pl-3">
-                <span className="text-neutral-700">
-                  Mixer tap replacement <span className="text-neutral-400 font-normal">(Customer supplies - not in quote)</span>
-                </span>
-                <span className="font-heading font-bold text-[#0F1115]">₦13,000</span>
-              </div>
-            </div>
+            )}
 
             {/* Warranty */}
             <div className="flex items-center justify-between text-xs sm:text-sm pb-4 border-b border-neutral-100">
               <span className="text-neutral-600 font-medium">Warranty</span>
-              <span className="font-heading font-bold text-[#0F1115]">3 months</span>
+              <span className="font-heading font-bold text-[#0F1115]">
+                {warrantyDays > 0 ? `${warrantyDays} days` : "Standard"}
+              </span>
             </div>
 
             {/* Timeline */}
             <div className="flex items-center justify-between text-xs sm:text-sm pb-4 border-b border-neutral-100">
               <span className="text-neutral-600 font-medium">Timeline</span>
-              <span className="font-heading font-bold text-[#0F1115]">1 working day</span>
-            </div>
-
-            {/* Green Terms Locked Banner */}
-            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center gap-2.5 text-xs font-bold text-emerald-800">
-              <svg className="w-4 h-4 text-emerald-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-              <span>Accepted, terms locked</span>
+              <span className="font-heading font-bold text-[#0F1115]">
+                {durationDays > 0 ? `${durationDays} working day${durationDays === 1 ? "" : "s"}` : "Same day"}
+              </span>
             </div>
           </div>
         </div>
 
         {/* Footer Note & Button */}
         <div className="max-w-2xl mx-auto space-y-4 text-center">
-          <p className="text-xs text-neutral-500 leading-relaxed">
-            Terms are locked. Chiamaka pays deposit into escrow before you start, and we will notify you when it arrives.
-          </p>
-
           <button
             type="button"
             onClick={() => setViewingJobBooking(false)}

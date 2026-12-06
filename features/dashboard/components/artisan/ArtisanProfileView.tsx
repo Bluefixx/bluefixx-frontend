@@ -110,9 +110,9 @@ export function ArtisanProfileView({
         url: p.mediaUrl,
         title: p.title,
       }))
-    : (ownProfile?.profile?.portfolio ?? []).map((p) => ({
-        id: p.id,
-        url: p.url,
+    : (ownProfile?.profile?.portfolio ?? []).map((p: any) => ({
+        id: p.id || p.mediaId || String(Math.random()),
+        url: p.url || p.mediaUrl,
         title: p.title,
       }));
   const reviews = publicProfile?.reviews ?? [];
@@ -120,7 +120,7 @@ export function ArtisanProfileView({
     stats.ratingCount > 0 ? (stats.ratingTotal / stats.ratingCount).toFixed(1) : null;
 
   const initials = (fullName || businessName || "?").trim().charAt(0).toUpperCase();
-  const avatarUrl = ownProfile?.profile?.avatarUrl || user?.avatarUrl;
+  const avatarUrl = (ownProfile?.profile as any)?.avatarUrl || user?.avatarUrl;
 
   const openProgrammes = programmes.filter(
     (p) => p.status === "PUBLISHED" && p.capacity - p.enrolledCount > 0

@@ -1,8 +1,13 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import toast from "react-hot-toast";
-import { respondToDisputeApi, submitSafetyReportApi } from "@/lib/api/artisan";
+import {
+  getArtisanDisputesApi,
+  getArtisanDisputeDetailApi,
+  respondToDisputeApi,
+  submitSafetyReportApi,
+} from "@/lib/api/artisan";
 import { uploadMediaFile } from "@/lib/api/media";
 import { SafetyIssueType } from "@/types/artisan";
 
@@ -41,6 +46,29 @@ export function ArtisanReportProblemView({
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<"report" | "dispute-detail">("report");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [disputeDetail, setDisputeDetail] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "dispute-detail") return;
+    let mounted = true;
+    (async () => {
+      try {
+        if (disputeId) {
+          const detail = await getArtisanDisputeDetailApi(disputeId);
+          if (mounted) setDisputeDetail(detail);
+        } else {
+          const list = await getArtisanDisputesApi();
+          const first = Array.isArray(list) ? list[0] : (list as any)?.items?.[0];
+          if (first && mounted) setDisputeDetail(first);
+        }
+      } catch {
+        // Fallback to submitted report summary
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [activeTab, disputeId]);
 
   const handleEvidenceUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
@@ -77,6 +105,7 @@ export function ArtisanReportProblemView({
       if (disputeId) {
         await respondToDisputeApi(disputeId, {
           text: `[${selectedTag}] ${description.trim()}`,
+          mediaIds,
         });
         toast.success("Dispute response submitted.");
       } else {
@@ -132,38 +161,46 @@ export function ArtisanReportProblemView({
               <div className="flex items-start justify-between">
                 <div>
                   <h3 className="text-base sm:text-lg font-heading font-bold text-[#0F1115]">
-                    Bathroom Plumbing Repair
+                    {disputeDetail?.booking?.service?.name || disputeDetail?.title || "Reported Case"}
                   </h3>
                   <p className="text-xs sm:text-sm text-neutral-500">
-                    Daniel C. (Customer) · Independence Layout
+                    {disputeDetail?.customer?.fullName || "Customer"}
                   </p>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-xs font-semibold">
-                  Under Review
+                  {disputeDetail?.status || "Under Review"}
                 </span>
               </div>
 
               {/* Specs Table */}
               <div className="divide-y divide-neutral-100 text-xs sm:text-sm space-y-2.5 pt-1">
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-neutral-500">Amount in dispute</span>
-                  <span className="font-heading font-bold text-[#0F1115]">₦45,000</span>
-                </div>
+                {disputeDetail?.amount != null && (
+                  <div className="flex items-center justify-between pt-1">
+                    <span className="text-neutral-500">Amount in dispute</span>
+                    <span className="font-heading font-bold text-[#0F1115]">
+                      ₦{Math.round(Number(disputeDetail.amount) / 100).toLocaleString()}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between pt-2.5">
-                  <span className="text-neutral-500">Transaction ID</span>
-                  <span className="font-mono text-neutral-700">BFX-PAY-123842</span>
+                  <span className="text-neutral-500">Case ID</span>
+                  <span className="font-mono text-neutral-700">
+                    {disputeDetail?.id ? disputeDetail.id.slice(0, 12).toUpperCase() : "SUBMITTED"}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between pt-2.5">
                   <span className="text-neutral-500">Reason</span>
-                  <span className="font-medium text-neutral-800">Work Incomplete (reported by customer)</span>
-                </div>
-                <div className="flex items-center justify-between pt-2.5">
-                  <span className="text-neutral-500">Evidence</span>
-                  <span className="font-medium text-neutral-800">1 photo · 1 video (by customer)</span>
+                  <span className="font-medium text-neutral-800">
+                    {disputeDetail?.category || selectedTag}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between pt-2.5">
                   <span className="text-neutral-500">Opened</span>
-                  <span className="text-neutral-600">18 Aug 2026 · 10:14am</span>
+                  <span className="text-neutral-600">
+                    {disputeDetail?.createdAt
+                      ? new Date(disputeDetail.createdAt).toLocaleString()
+                      : "Just now"}
+                  </span>
                 </div>
               </div>
             </div>
@@ -171,14 +208,14 @@ export function ArtisanReportProblemView({
             {/* Messages from BlueFixx Card */}
             <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs space-y-3">
               <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-                Messages from BlueFixx
+                Case summary
               </h4>
               <div className="p-4 rounded-2xl bg-neutral-50 border border-neutral-200/60 space-y-2">
                 <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
-                  &ldquo;Daniel reported that the leak in pipe was not resolved. We have paused your ₦45,000 payout. Please respond with photos of the finished job by tomorrow (24 hours).&rdquo;
+                  {disputeDetail?.description || description || "Your report has been received by BlueFixx Support."}
                 </p>
                 <div className="text-[11px] font-semibold text-neutral-500">
-                  Amaka, Dispute Support · 11:20am
+                  BlueFixx Resolution Team
                 </div>
               </div>
             </div>
@@ -247,23 +284,15 @@ export function ArtisanReportProblemView({
 
             {/* CTAs */}
             <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => toast("Opening chat with Daniel C...")}
-                className="w-full py-3.5 rounded-xl border border-neutral-300 hover:bg-neutral-50 text-xs sm:text-sm font-bold text-neutral-700 transition-colors cursor-pointer"
-              >
-                Message customer
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (onContactSupport) onContactSupport();
-                  else toast("Calling Dispute Support at 0700 258 3349...");
-                }}
-                className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer shadow-xs"
-              >
-                Contact Support
-              </button>
+              {onContactSupport && (
+                <button
+                  type="button"
+                  onClick={onContactSupport}
+                  className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-xs sm:text-sm font-bold text-white transition-colors cursor-pointer shadow-xs"
+                >
+                  Contact Support
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -85,12 +85,12 @@ export default function ArtisanPublicProfileView({
     return {
       name: artisanData.businessName || artisanData.fullName || EMPTY_ARTISAN.name,
       trade: artisanData.services?.[0]?.name || EMPTY_ARTISAN.trade,
-      experienceYears: EMPTY_ARTISAN.experienceYears,
+      experienceYears: (artisanData as any).yearsExperience ?? EMPTY_ARTISAN.experienceYears,
       location: artisanData.area || EMPTY_ARTISAN.location,
       rating: artisanData.rating ?? 0,
       jobsDone: artisanData.completedJobs ?? 0,
       replyTime: EMPTY_ARTISAN.replyTime,
-      trustScore: EMPTY_ARTISAN.trustScore,
+      trustScore: (artisanData as any).trustScore ?? EMPTY_ARTISAN.trustScore,
       avatarUrl: artisanData.photoUrl || EMPTY_ARTISAN.avatarUrl,
       bio: artisanData.bio || "",
       highlights: artisanData.completedJobs

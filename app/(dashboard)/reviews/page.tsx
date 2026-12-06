@@ -88,16 +88,18 @@ export default function ReviewsPage() {
             const completedDateStr = b.completedAt
               ? new Date(b.completedAt).toLocaleDateString([], { day: "numeric", month: "short" })
               : "Recently";
-            const amountStr = b.totalAmount
-              ? `₦${Math.round(Number(b.totalAmount) / 100).toLocaleString()}`
+            const rawTotal = b.total ?? b.base ?? b.totalAmount;
+            const amountStr = rawTotal
+              ? `₦${Math.round(Number(rawTotal) / 100).toLocaleString()}`
               : b.amount || "₦0";
-            const warrantyStr = b.warrantyUntil
-              ? new Date(b.warrantyUntil).toLocaleDateString([], { day: "numeric", month: "short" })
+            const rawWarranty = b.warrantyExpiresAt ?? b.warrantyUntil;
+            const warrantyStr = rawWarranty
+              ? new Date(rawWarranty).toLocaleDateString([], { day: "numeric", month: "short" })
               : undefined;
 
             return {
               id: b.id,
-              title: b.jobTitle || b.title || "Home Service",
+              title: b.service?.name || b.jobTitle || b.title || "Home Service",
               artisanName: b.artisanName || b.artisan?.fullName || "Verified Artisan",
               date: completedDateStr,
               completedSummary: `Completed ${completedDateStr} · ${amountStr}${warrantyStr ? ` · Warranty until ${warrantyStr}` : ""}`,
@@ -264,10 +266,12 @@ export default function ReviewsPage() {
       await submitReviewApi(selectedBookingId, {
         stars: starRating,
         text: reviewComment.trim() || selectedTags.join(", "),
+        tags: selectedTags,
         mediaIds: [],
       });
-    } catch (err) {
-      console.debug("Review submission synced locally:", err);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit review. Please try again.");
+      return;
     }
 
     // Update booking status in list
@@ -472,15 +476,12 @@ export default function ReviewsPage() {
           </div>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                toast.success(`Booking request started with ${selectedBooking.artisanName}`);
-              }}
-              className="w-full sm:w-auto px-6 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm font-bold text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer"
+            <Link
+              href="/explore"
+              className="w-full sm:w-auto px-6 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm font-bold text-neutral-700 hover:bg-neutral-50 transition-colors cursor-pointer text-center"
             >
               Book {selectedBooking.artisanName.split(" ")[0]} again
-            </button>
+            </Link>
             <button
               type="button"
               onClick={() => setCurrentView("list")}
@@ -564,11 +565,15 @@ export default function ReviewsPage() {
                   </>
                 ) : (
                   <div className="flex items-center gap-2">
-                    <div className="flex items-center text-amber-400">
+                    <div className="flex items-center">
                       {[1, 2, 3, 4, 5].map((star) => (
                         <svg
                           key={star}
-                          className="w-4 h-4 fill-amber-400"
+                          className={`w-4 h-4 ${
+                            star <= (booking.rating || 0)
+                              ? "fill-amber-400 text-amber-400"
+                              : "fill-neutral-200 text-neutral-200"
+                          }`}
                           viewBox="0 0 24 24"
                         >
                           <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />

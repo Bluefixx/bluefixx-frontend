@@ -13,6 +13,12 @@ import {
   markQuoteMessagesReadApi,
   uploadMediaFile,
 } from "@/lib/api";
+import {
+  openSupportChatApi,
+  getSupportCaseMessagesApi,
+  sendSupportCaseMessageApi,
+  createSafetyLocationShareApi,
+} from "@/lib/api/support";
 import { ArtisanMessagesView } from "@/features/dashboard/components/artisan/ArtisanMessagesView";
 import { ChatAttachments, extractChatAttachments } from "@/components/chat/ChatAttachments";
 import { LiveNegotiationPanel } from "@/features/dashboard/components/LiveNegotiationPanel";
@@ -232,18 +238,44 @@ function CustomerMessagesView() {
   }, []);
 
   // Messages for Support
-  const [supportMessages, setSupportMessages] = useState<ChatMessage[]>([
-    {
-      id: "s1",
-      sender: "support",
-      text: `Hello ${user?.fullName ? user.fullName.split(" ")[0] : ""}! Bluefixx Safety & Resolution team is active 24/7. How can we support you today?`,
-      time: "Just now",
-    },
-  ]);
+  const [supportCaseId, setSupportCaseId] = useState<string | null>(null);
+  const [supportMessages, setSupportMessages] = useState<ChatMessage[]>([]);
+
+  useEffect(() => {
+    if (activeConversation !== "support") return;
+    let mounted = true;
+    openSupportChatApi()
+      .then(async (res) => {
+        if (!mounted) return;
+        const cid = res?.id || res?.conversationId;
+        if (!cid) return;
+        setSupportCaseId(cid);
+        const msgs = await getSupportCaseMessagesApi(cid);
+        if (!mounted || !Array.isArray(msgs)) return;
+        setSupportMessages(
+          msgs.map((m) => ({
+            id: m.id,
+            sender: m.senderRole === "SUPPORT" ? "support" : "customer",
+            text: m.text,
+            attachments: extractChatAttachments(m as any),
+            time: m.createdAt
+              ? new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+              : "Recent",
+          }))
+        );
+      })
+      .catch((err) => {
+        console.error("Failed to open support chat:", err);
+        if (mounted) toast.error("Could not load support chat.");
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [activeConversation]);
 
   const currentMessages = activeConversation === "support" ? supportMessages : chatMessages;
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
 
@@ -274,27 +306,32 @@ function CustomerMessagesView() {
           sendQuoteMessageApi(activeConversation, {
             text: textToSend,
             clientId,
-          }).catch(() => {});
+          }).catch(() => {
+            toast.error("Failed to send message.");
+          });
         });
       } else {
         sendQuoteMessageApi(activeConversation, {
           text: textToSend,
           clientId,
-        }).catch(() => {});
+        }).catch(() => {
+          toast.error("Failed to send message.");
+        });
       }
     } else {
       setSupportMessages((prev) => [...prev, newMsg]);
-      setTimeout(() => {
-        setSupportMessages((prev) => [
-          ...prev,
-          {
-            id: (Date.now() + 1).toString(),
-            sender: "support",
-            text: "Your message has been received by our support desk. We will respond shortly.",
-            time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          },
-        ]);
-      }, 1500);
+      try {
+        let cid = supportCaseId;
+        if (!cid) {
+          const opened = await openSupportChatApi();
+          cid = opened?.id || opened?.conversationId || null;
+          if (cid) setSupportCaseId(cid);
+        }
+        if (!cid) throw new Error("Support conversation unavailable.");
+        await sendSupportCaseMessageApi(cid, textToSend);
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : "Failed to send support message.");
+      }
     }
   };
 
@@ -342,7 +379,20 @@ function CustomerMessagesView() {
       }
     } else {
       setSupportMessages((prev) => [...prev, photoMsg]);
-      toast.success("Attachment added");
+      try {
+        let cid = supportCaseId;
+        if (!cid) {
+          const opened = await openSupportChatApi();
+          cid = opened?.id || opened?.conversationId || null;
+          if (cid) setSupportCaseId(cid);
+        }
+        if (!cid) throw new Error("Support conversation unavailable.");
+        const res = await uploadMediaFile(file, "EVIDENCE");
+        await sendSupportCaseMessageApi(cid, file.name, [res.id]);
+        toast.success(isImage ? "Photo sent to support" : "File sent to support");
+      } catch {
+        toast.error("Failed to send attachment to support");
+      }
     }
   };
 
@@ -410,7 +460,23 @@ function CustomerMessagesView() {
           }
         } else {
           setSupportMessages((prev) => [...prev, voiceMsg]);
-          toast.success("Voice note added");
+          try {
+            let cid = supportCaseId;
+            if (!cid) {
+              const opened = await openSupportChatApi();
+              cid = opened?.id || opened?.conversationId || null;
+              if (cid) setSupportCaseId(cid);
+            }
+            if (!cid) throw new Error("Support conversation unavailable.");
+            const voiceFile = new File([audioBlob], `voice-note-${Date.now()}.webm`, {
+              type: audioBlob.type || "audio/webm",
+            });
+            const uploaded = await uploadMediaFile(voiceFile, "EVIDENCE");
+            await sendSupportCaseMessageApi(cid, `Voice note (${durationStr})`, [uploaded.id]);
+            toast.success("Voice note sent to support");
+          } catch {
+            toast.error("Failed to send voice note to support");
+          }
         }
       };
 
@@ -421,20 +487,7 @@ function CustomerMessagesView() {
         setRecordingSeconds((sec) => sec + 1);
       }, 1000);
     } catch {
-      // Fallback if browser permission is blocked / mock voice note
-      toast("Microphone access simulated for preview", { icon: "🎙️" });
-      const simulatedVoiceMsg: ChatMessage = {
-        id: Date.now().toString(),
-        sender: "customer",
-        isVoice: true,
-        voiceDuration: "0:12",
-        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      };
-      if (activeConversation !== "support") {
-        setChatMessages((prev) => [...prev, simulatedVoiceMsg]);
-      } else {
-        setSupportMessages((prev) => [...prev, simulatedVoiceMsg]);
-      }
+      toast.error("Microphone permission is required to record voice notes.");
     }
   };
 
@@ -873,7 +926,7 @@ function CustomerMessagesView() {
           </Link>
 
           <p className="text-[11px] text-neutral-400 leading-relaxed pt-2 border-t border-neutral-100">
-            Quick request sent · Leak &amp; burst pipe repair
+            {activeBookingTitle}
           </p>
         </div>
       </div>
@@ -952,10 +1005,32 @@ function CustomerMessagesView() {
               type="button"
               onClick={() => {
                 setIsOptionsModalOpen(false);
-                if (navigator.clipboard) {
-                  navigator.clipboard.writeText("https://maps.google.com/?q=14+Ogui+Road+Independence+Layout+Enugu");
+                if (typeof navigator === "undefined" || !navigator.geolocation) {
+                  toast.error("Geolocation is not supported in this browser.");
+                  return;
                 }
-                toast.success("Live location link copied to clipboard!");
+                navigator.geolocation.getCurrentPosition(
+                  async (pos) => {
+                    const url = `https://maps.google.com/?q=${pos.coords.latitude},${pos.coords.longitude}`;
+                    try {
+                      await createSafetyLocationShareApi({
+                        latitude: pos.coords.latitude,
+                        longitude: pos.coords.longitude,
+                        contextType: "GENERAL",
+                        expiresInMinutes: 120,
+                      });
+                    } catch {
+                      // Still copy link to clipboard
+                    }
+                    if (navigator.clipboard) {
+                      navigator.clipboard.writeText(url);
+                    }
+                    toast.success("Live GPS location shared and link copied!");
+                  },
+                  () => {
+                    toast.error("Please allow location access to share your live GPS.");
+                  }
+                );
               }}
               className="w-full p-3.5 rounded-2xl border border-neutral-200 bg-white hover:bg-neutral-50 flex items-center gap-3.5 transition-colors cursor-pointer text-left"
             >

@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import {
+  getArtisanEnrollmentCertificateApi,
   updateApprenticeProgressApi,
   submitApprenticeRecommendationApi,
   completeApprenticeTrainingApi,
@@ -104,14 +105,29 @@ export function ArtisanApprenticeProgressView({
               {apprenticeName} has graduated
             </h2>
             <p className="font-sans text-xs sm:text-sm text-neutral-500 leading-relaxed max-w-md mx-auto">
-              Welding & Metal Fabrication · 3 months. His certificate is now on his BlueFixx profile, and your final payout of ₦50,000 has been released.
+              Their certificate is now on their BlueFixx profile, and your final payout has been released.
             </p>
           </div>
 
           <div className="space-y-3 pt-3 max-w-sm mx-auto">
             <button
               type="button"
-              onClick={() => toast("Viewing generated certificate PDF...", { icon: "📜" })}
+              onClick={async () => {
+                if (!enrollmentId) {
+                  toast.error("Enrollment ID is required to view the certificate.");
+                  return;
+                }
+                try {
+                  const cert = (await getArtisanEnrollmentCertificateApi(enrollmentId)) as any;
+                  if (cert?.url || cert?.certificateUrl) {
+                    window.open(cert.url || cert.certificateUrl, "_blank", "noopener,noreferrer");
+                  } else {
+                    toast.success("Certificate verified and issued.");
+                  }
+                } catch (err: unknown) {
+                  toast.error(err instanceof Error ? err.message : "Could not load certificate.");
+                }
+              }}
               className="w-full py-3.5 rounded-xl border border-neutral-300 hover:bg-neutral-50 text-neutral-800 font-sans font-bold text-xs sm:text-sm transition-colors cursor-pointer"
             >
               View certificate

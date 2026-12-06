@@ -785,14 +785,14 @@ export async function getArtisanAssessmentByIdApi(id: string): Promise<unknown> 
 
 export async function submitAssessmentAnswersApi(
   id: string,
-  payload: { answers: Array<{ questionId: string; answer: string }> }
+  payload: { answers: number[] }
 ): Promise<unknown> {
   return apiClient.post(`/artisan/assessments/${id}/answers`, payload);
 }
 
 export async function submitAssessmentEvidenceApi(
   id: string,
-  payload: { mediaIds: string[]; notes?: string }
+  payload: { mediaIds: string[] }
 ): Promise<unknown> {
   return apiClient.post(`/artisan/assessments/${id}/evidence`, payload);
 }

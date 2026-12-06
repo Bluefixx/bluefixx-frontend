@@ -104,8 +104,13 @@ export function ArtisanReferralView({ onBackToProfile }: ArtisanReferralViewProp
       toast.error("Your referral code is not available yet.");
       return;
     }
+    const link =
+      (summary as any)?.inviteUrl ||
+      (typeof window !== "undefined"
+        ? `${window.location.origin}/signup?referralCode=${encodeURIComponent(referralCode)}`
+        : `https://bluefixx.com/signup?referralCode=${encodeURIComponent(referralCode)}`);
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(`https://bluefixx.com/signup?ref=${referralCode}`);
+      navigator.clipboard.writeText(link);
     }
     toast.success("Referral link copied to clipboard!");
   };

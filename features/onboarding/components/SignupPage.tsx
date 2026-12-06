@@ -10,6 +10,7 @@ import OtpChannelModal from "./OtpChannelModal";
 import PhoneInput from "@/components/ui/PhoneInput";
 import { useAuth, RegistrationStep } from "@/lib/stores/auth-store";
 import { registerApi, verifyPhoneApi, resendOtpApi, selectRoleApi } from "@/lib/api/auth";
+import { claimReferralRewardApi } from "@/lib/api/referrals";
 import { ApiError } from "@/lib/api/client";
 import { toE164 } from "@/lib/utils/phone";
 import { getCurrentAddressFromGps } from "@/lib/geolocation";
@@ -49,6 +50,20 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [referralCodeParam, setReferralCodeParam] = useState<string>("");
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const code = (params.get("referralCode") || params.get("ref") || "").trim().toUpperCase();
+    if (code) {
+      setReferralCodeParam(code);
+      sessionStorage.setItem("bluefixx_referral_code", code);
+    } else {
+      const saved = sessionStorage.getItem("bluefixx_referral_code");
+      if (saved) setReferralCodeParam(saved);
+    }
+  }, []);
 
   // ── Step 2 Form State ─────────────────────────────────────────
   const [phoneForVerify, setPhoneForVerify] = useState(verificationPhone || phone || "");
@@ -343,6 +358,21 @@ export default function SignupPage() {
             email: registrationData.email || email,
             password: registrationData.password || password,
           });
+          const pendingRef =
+            referralCodeParam ||
+            (typeof window !== "undefined" ? sessionStorage.getItem("bluefixx_referral_code") : "") ||
+            "";
+          if (pendingRef) {
+            try {
+              await claimReferralRewardApi({ code: pendingRef });
+              if (typeof window !== "undefined") {
+                sessionStorage.removeItem("bluefixx_referral_code");
+              }
+              toast.success("Referral invite code linked to your account!");
+            } catch {
+              // Best-effort claim; user can also claim later in Settings -> Invite & earn
+            }
+          }
         } catch {
           // If login fails right here, continue onboarding
         }

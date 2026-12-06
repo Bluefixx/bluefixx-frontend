@@ -47,7 +47,7 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
           data.inviteUrl ||
           data.referralLink ||
           (code && typeof window !== "undefined"
-            ? `${window.location.origin}/invite/${code}`
+            ? `${window.location.origin}/signup?referralCode=${encodeURIComponent(code)}`
             : "");
         setReferralUrl(url);
 
@@ -143,16 +143,20 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
                 : "Friend joined. Reward unlocks upon their first completed job.",
             reward: `₦${((h.rewardKobo || 200000) / 100).toLocaleString()}`,
             status:
-              h.status === "CLAIMED"
+              h.status === "AWARDED" || h.status === "CLAIMED"
                 ? "Reward earned"
-                : h.status === "COMPLETED"
+                : h.status === "QUALIFIED" || h.status === "COMPLETED"
                 ? "Reward pending"
+                : h.status === "BLOCKED" || h.status === "EXPIRED"
+                ? "Blocked"
                 : "In progress",
             statusColor:
-              h.status === "CLAIMED"
+              h.status === "AWARDED" || h.status === "CLAIMED"
                 ? "bg-emerald-50 text-emerald-700"
-                : h.status === "COMPLETED"
+                : h.status === "QUALIFIED" || h.status === "COMPLETED"
                 ? "bg-amber-50 text-amber-700"
+                : h.status === "BLOCKED" || h.status === "EXPIRED"
+                ? "bg-red-50 text-red-700"
                 : "bg-blue-50 text-blue-700",
           }));
           setReferrals(mapped);
@@ -190,7 +194,7 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
     if (navigator.share) {
       navigator.share({
         title: "Join me on BlueFixx",
-        text: `Use my invite code ${referralCode} to get ₦2,000 off your first artisan repair on Bluefixx!`,
+        text: `Use my invite code ${referralCode} to get ₦${rewardAmountNaira.toLocaleString()} off your first artisan repair on Bluefixx!`,
         url: referralUrl,
       }).catch(() => {});
     } else {

@@ -5,6 +5,8 @@ import Image from "next/image";
 import toast from "react-hot-toast";
 import {
   getTalentEnrollmentByIdApi,
+  getTalentEnrollmentDocumentsApi,
+  downloadTalentEnrollmentDocumentApi,
   submitAssignmentApi,
   confirmMilestoneApi,
 } from "@/lib/api/talent";
@@ -34,6 +36,10 @@ export function TalentTrainingProgressView({
   const [mentorLocation, setMentorLocation] = useState<string>("Enugu");
   const [totalFee, setTotalFee] = useState<string>("₦0");
   const [paidFee, setPaidFee] = useState<string>("₦0");
+  const [succeededPaymentId, setSucceededPaymentId] = useState<string | null>(null);
+  const [enrollmentDocs, setEnrollmentDocs] = useState<
+    Array<{ id: string; title: string; kind: string }>
+  >([]);
   const [nextSessionText, setNextSessionText] = useState<string>("Session schedule to be announced by master artisan");
   const [timelineSteps, setTimelineSteps] = useState<{ title: string; status: string; tag?: string }[]>([]);
   const [assignments, setAssignments] = useState<
@@ -67,8 +73,20 @@ export function TalentTrainingProgressView({
         if (detail.payments && detail.payments.length > 0) {
           const paidTotal = detail.payments.reduce((acc: number, curr: any) => acc + Number(curr.amount || 0), 0);
           setPaidFee(formatNaira(paidTotal, true));
+          const succeeded = detail.payments.find((p: any) => p.status === "SUCCEEDED");
+          if (succeeded?.id) setSucceededPaymentId(succeeded.id);
         } else {
           setPaidFee(formatNaira(feeKobo, true));
+        }
+
+        if (enrollmentId) {
+          getTalentEnrollmentDocumentsApi(enrollmentId)
+            .then((docs) => {
+              if (isMounted && Array.isArray(docs)) {
+                setEnrollmentDocs(docs);
+              }
+            })
+            .catch(() => {});
         }
 
         if (detail.assignments && detail.assignments.length > 0) {
@@ -79,7 +97,7 @@ export function TalentTrainingProgressView({
             if (a.status === "SUBMITTED") {
               badge = "Submitted";
               badgeColor = "bg-emerald-50 text-emerald-700 border-emerald-200";
-            } else if (a.status === "REVIEWED" || a.status === "APPROVED") {
+            } else if (a.status === "COMPLETED" || a.status === "REVIEWED" || a.status === "APPROVED") {
               badge = "Reviewed";
               badgeColor = "bg-blue-50 text-blue-700 border-blue-200";
             }
@@ -139,30 +157,52 @@ export function TalentTrainingProgressView({
             : a
         )
       );
-    } catch {
-      toast.success(`Submitted "${task.title}" for review!`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : `Failed to submit "${task.title}".`);
     }
   };
 
-  const documents = [
-    { name: "Programme syllabus.pdf", size: "1.2 MB" },
-    { name: "Workshop safety rules.pdf", size: "840 KB" },
-    { name: "Payment receipt.pdf", size: "320 KB" },
-  ];
+  const documents =
+    enrollmentDocs.length > 0
+      ? enrollmentDocs.map((d) => ({ name: d.title, kind: d.kind, size: "PDF" }))
+      : [
+          { name: "Programme syllabus.pdf", kind: "SYLLABUS", size: "PDF" },
+          { name: "Workshop safety rules.pdf", kind: "SAFETY_RULES", size: "PDF" },
+          ...(succeededPaymentId
+            ? [{ name: "Payment receipt.pdf", kind: "RECEIPT", size: "PDF" }]
+            : []),
+        ];
 
-  const handleDownloadDoc = async (docName: string) => {
+  const handleDownloadDoc = async (docName: string, kind?: string) => {
     setDownloadingDoc(docName);
     try {
-      if (docName.includes("receipt") && enrollmentId) {
-        await downloadPaymentReceiptApi(enrollmentId).catch(() => {});
+      let blob: Blob | null = null;
+      if (kind === "RECEIPT" && succeededPaymentId) {
+        blob = await downloadPaymentReceiptApi(succeededPaymentId);
+      } else if (enrollmentId) {
+        const docType =
+          kind === "SAFETY_RULES" || docName.toLowerCase().includes("safety")
+            ? "safety-rules"
+            : kind === "RECEIPT" || docName.toLowerCase().includes("receipt")
+            ? "receipt"
+            : "syllabus";
+        blob = await downloadTalentEnrollmentDocumentApi(enrollmentId, docType);
       }
-      setTimeout(() => {
-        setDownloadingDoc(null);
-        toast.success(`Downloaded ${docName}`, { icon: "📄" });
-      }, 600);
-    } catch {
-      setDownloadingDoc(null);
+      if (blob) {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = docName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        window.URL.revokeObjectURL(url);
+      }
       toast.success(`Downloaded ${docName}`, { icon: "📄" });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : `Could not download ${docName}`);
+    } finally {
+      setDownloadingDoc(null);
     }
   };
 
@@ -326,15 +366,6 @@ export function TalentTrainingProgressView({
               <h2 className="font-heading font-bold text-base sm:text-lg text-[#0F1115]">
                 Training timeline
               </h2>
-              {onCompleteProgramme && (
-                <button
-                  type="button"
-                  onClick={onCompleteProgramme}
-                  className="text-xs font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer"
-                >
-                  Simulate Completion 🎓
-                </button>
-              )}
             </div>
 
             {timelineSteps.length > 0 ? (
@@ -482,13 +513,13 @@ export function TalentTrainingProgressView({
             <button
               type="button"
               onClick={() => {
-                if (enrollmentId) {
-                  downloadPaymentReceiptApi(enrollmentId)
+                if (succeededPaymentId) {
+                  downloadPaymentReceiptApi(succeededPaymentId)
                     .then((blob) => {
                       const url = window.URL.createObjectURL(blob);
                       const a = document.createElement("a");
                       a.href = url;
-                      a.download = `receipt-${enrollmentId}.pdf`;
+                      a.download = `receipt-${succeededPaymentId}.pdf`;
                       document.body.appendChild(a);
                       a.click();
                       document.body.removeChild(a);
@@ -496,10 +527,10 @@ export function TalentTrainingProgressView({
                       toast.success("Receipt downloaded!", { icon: "🧾" });
                     })
                     .catch(() => {
-                      toast("Receipt PDF will be available once payment finishes clearing.", { icon: "🧾" });
+                      toast.error("Could not download receipt right now.");
                     });
                 } else {
-                  toast("No receipt available for this enrollment.", { icon: "🧾" });
+                  toast("Receipt PDF will be available once payment succeeds.", { icon: "🧾" });
                 }
               }}
               className="w-full py-2.5 rounded-xl border border-neutral-300 hover:bg-neutral-50 text-neutral-800 font-sans font-semibold text-xs transition-colors cursor-pointer"

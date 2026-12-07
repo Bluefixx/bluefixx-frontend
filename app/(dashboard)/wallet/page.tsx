@@ -11,6 +11,8 @@ import {
   verifyPaymentApi,
   verifyWithdrawalApi,
 } from "@/lib/api/wallet";
+import { getSavedBankAccountsApi } from "@/lib/api/banks";
+import { getAccountProfileApi, setTransactionPinApi } from "@/lib/api/account";
 import { FundWalletView } from "@/features/dashboard/components/FundWalletView";
 import { WithdrawWalletView } from "@/features/dashboard/components/WithdrawWalletView";
 
@@ -20,14 +22,18 @@ interface WalletTransaction {
   artisanName?: string;
   category: "payment" | "funding" | "deposit" | "refund";
   date: string;
+  createdAtMs: number;
   amount: number;
+  base?: number;
+  fee?: number;
+  method: string;
   isCredit: boolean;
-  status: "Secured" | "Completed" | "Released" | "Returned";
+  status: string;
   labour?: number;
   materials?: number;
   reference: string;
-  balanceBefore: number;
-  balanceAfter: number;
+  balanceBefore?: number;
+  balanceAfter?: number;
 }
 
 export default function WalletPage() {
@@ -42,6 +48,9 @@ export default function WalletPage() {
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [isPaymentMethodsModalOpen, setIsPaymentMethodsModalOpen] = useState(false);
   const [pinDigits, setPinDigits] = useState(["", "", "", ""]);
+  const [currentPinDigits, setCurrentPinDigits] = useState(["", "", "", ""]);
+  const [hasExistingPin, setHasExistingPin] = useState(false);
+  const [savedBanks, setSavedBanks] = useState<Array<{ id: string; bankName: string; accountNumber: string; accountName?: string }>>([]);
 
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,30 +95,108 @@ export default function WalletPage() {
       }
 
       try {
-        const items = await getWalletTransactionsApi();
+        const [paymentsRes, refundsRes, withdrawalsRes, banksRes, profileRes] = await Promise.allSettled([
+          getWalletTransactionsApi({ category: "all" }),
+          getWalletTransactionsApi({ category: "refunds" }),
+          getWalletTransactionsApi({ category: "withdrawals" }),
+          getSavedBankAccountsApi(),
+          getAccountProfileApi(),
+        ]);
         if (!mounted) return;
-        if (Array.isArray(items) && items.length > 0) {
-          const mapped: WalletTransaction[] = items.map((it: any) => ({
-            id: it.id,
-            title: it.description || it.title || (it.category === "FUNDING" ? "Wallet funding" : "Job payment"),
-            artisanName: it.peerName || it.artisanName,
-            category: (it.category?.toLowerCase() as any) || (it.isCredit ? "funding" : "payment"),
-            date: it.createdAt
-              ? new Date(it.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-              : "Recent",
-            amount: Math.abs(Math.round(Number(it.amountKobo ?? it.amount ?? 0) / 100)),
-            isCredit: Boolean(it.isCredit ?? (Number(it.amountKobo ?? it.amount ?? 0) > 0)),
-            status: it.status || "Completed",
-            labour: it.labourKobo ? Math.round(Number(it.labourKobo) / 100) : undefined,
-            materials: it.materialsKobo ? Math.round(Number(it.materialsKobo) / 100) : undefined,
-            reference: it.reference || it.id,
-            balanceBefore: Math.round(Number(it.balanceBeforeKobo ?? 0) / 100),
-            balanceAfter: Math.round(Number(it.balanceAfterKobo ?? 0) / 100),
-          }));
-          setTransactions(mapped);
+
+        if (banksRes.status === "fulfilled" && Array.isArray(banksRes.value)) {
+          setSavedBanks(banksRes.value);
         }
+        if (profileRes.status === "fulfilled" && profileRes.value) {
+          setHasExistingPin(Boolean((profileRes.value as { hasPin?: boolean }).hasPin));
+        }
+
+        const mappedAll: WalletTransaction[] = [];
+
+        if (paymentsRes.status === "fulfilled" && Array.isArray(paymentsRes.value)) {
+          for (const it of paymentsRes.value as any[]) {
+            const purpose = String(it.purpose || "").toUpperCase();
+            const isTopup = purpose === "TOPUP";
+            const amountNaira = Math.abs(Math.round(Number(it.amount ?? 0) / 100));
+            const baseNaira = it.base != null ? Math.round(Number(it.base) / 100) : undefined;
+            const feeNaira = it.fee != null ? Math.round(Number(it.fee) / 100) : undefined;
+            mappedAll.push({
+              id: it.id,
+              title: isTopup
+                ? "Wallet funding"
+                : purpose === "TRAINING"
+                ? "Training payment"
+                : "Job payment",
+              category: isTopup ? "funding" : "payment",
+              date: it.createdAt
+                ? new Date(it.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+                : "Recent",
+              createdAtMs: it.createdAt ? new Date(it.createdAt).getTime() : 0,
+              amount: amountNaira,
+              base: baseNaira,
+              fee: feeNaira,
+              method:
+                it.source === "PAYSTACK"
+                  ? "Paystack"
+                  : it.source === "WALLET"
+                  ? "Bluefixx Wallet"
+                  : it.source || "Wallet",
+              isCredit: isTopup,
+              status:
+                it.status === "SUCCEEDED"
+                  ? "Completed"
+                  : it.status === "HELD"
+                  ? "Secured"
+                  : it.status || "Pending",
+              reference: it.reference || it.id,
+            });
+          }
+        }
+
+        if (refundsRes.status === "fulfilled" && Array.isArray(refundsRes.value)) {
+          for (const it of refundsRes.value as any[]) {
+            mappedAll.push({
+              id: `refund-${it.id}`,
+              title: it.reason || "Payment refund",
+              category: "refund",
+              date: it.createdAt
+                ? new Date(it.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+                : "Recent",
+              createdAtMs: it.createdAt ? new Date(it.createdAt).getTime() : 0,
+              amount: Math.abs(Math.round(Number(it.amount ?? 0) / 100)),
+              method: "Escrow Refund",
+              isCredit: true,
+              status: it.status === "SUCCEEDED" ? "Returned" : it.status || "Pending",
+              reference: it.paymentId || it.id,
+            });
+          }
+        }
+
+        if (withdrawalsRes.status === "fulfilled" && Array.isArray(withdrawalsRes.value)) {
+          for (const it of withdrawalsRes.value as any[]) {
+            mappedAll.push({
+              id: `wth-${it.id}`,
+              title: "Bank withdrawal",
+              category: "deposit",
+              date: it.createdAt
+                ? new Date(it.createdAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
+                : "Recent",
+              createdAtMs: it.createdAt ? new Date(it.createdAt).getTime() : 0,
+              amount: Math.abs(Math.round(Number(it.amount ?? 0) / 100)),
+              fee: it.fee != null ? Math.round(Number(it.fee) / 100) : undefined,
+              method: "Bank Transfer",
+              isCredit: false,
+              status: it.status === "SUCCEEDED" ? "Completed" : it.status || "Processing",
+              reference: it.reference || it.id,
+            });
+          }
+        }
+
+        mappedAll.sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setTransactions(mappedAll);
       } catch (err) {
-        console.debug("Transactions API offline:", err);
+        console.error("Failed to load wallet transactions:", err);
+        if (mounted) toast.error("Could not load wallet transactions.");
       } finally {
         if (mounted) setIsLoading(false);
       }
@@ -192,7 +279,9 @@ export default function WalletPage() {
       title: "Wallet funding - Paystack",
       category: "funding",
       date: "Just now",
+      createdAtMs: Date.now(),
       amount: amount,
+      method: "Paystack",
       isCredit: true,
       status: "Completed",
       reference: reference,
@@ -206,10 +295,12 @@ export default function WalletPage() {
     setBalance(newBal);
     const newTxn: WalletTransaction = {
       id: `txn-${Date.now()}`,
-      title: "Bank withdrawal - Access Bank",
-      category: "payment",
+      title: "Bank withdrawal",
+      category: "deposit",
       date: "Just now",
+      createdAtMs: Date.now(),
       amount: amount,
+      method: "Bank Transfer",
       isCredit: false,
       status: "Completed",
       reference: reference,
@@ -219,10 +310,35 @@ export default function WalletPage() {
     setTransactions((prev) => [newTxn, ...prev]);
   };
 
-  const handleSavePin = (e: React.FormEvent) => {
+  const handleSavePin = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsPinModalOpen(false);
-    toast.success("Transaction PIN updated successfully.");
+    const fullPin = pinDigits.join("");
+    const currentPin = currentPinDigits.join("");
+    if (!/^\d{4}$/.test(fullPin)) {
+      toast.error("Please enter a valid 4-digit PIN.");
+      return;
+    }
+    if (hasExistingPin && !/^\d{4}$/.test(currentPin)) {
+      toast.error("Please enter your current 4-digit PIN.");
+      return;
+    }
+    try {
+      await setTransactionPinApi({
+        pin: fullPin,
+        ...(hasExistingPin ? { currentPin } : {}),
+      });
+      setPinDigits(["", "", "", ""]);
+      setCurrentPinDigits(["", "", "", ""]);
+      setHasExistingPin(true);
+      setIsPinModalOpen(false);
+      toast.success("Transaction PIN updated successfully.");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update Transaction PIN.";
+      if (msg.toLowerCase().includes("current pin")) {
+        setHasExistingPin(true);
+      }
+      toast.error(msg);
+    }
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -317,18 +433,38 @@ export default function WalletPage() {
                 Payment breakdown
               </h3>
               <div className="space-y-3 text-xs sm:text-sm">
-                <div className="flex items-center justify-between text-neutral-600">
-                  <span>Labour</span>
-                  <span className="font-semibold text-neutral-900">
-                    ₦{(txn.labour || txn.amount * 0.67).toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-neutral-600">
-                  <span>Materials</span>
-                  <span className="font-semibold text-neutral-900">
-                    ₦{(txn.materials || txn.amount * 0.33).toLocaleString()}
-                  </span>
-                </div>
+                {txn.labour !== undefined && (
+                  <div className="flex items-center justify-between text-neutral-600">
+                    <span>Labour</span>
+                    <span className="font-semibold text-neutral-900">
+                      ₦{txn.labour.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                {txn.materials !== undefined && (
+                  <div className="flex items-center justify-between text-neutral-600">
+                    <span>Materials</span>
+                    <span className="font-semibold text-neutral-900">
+                      ₦{txn.materials.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                {txn.base !== undefined && (
+                  <div className="flex items-center justify-between text-neutral-600">
+                    <span>Base amount</span>
+                    <span className="font-semibold text-neutral-900">
+                      ₦{txn.base.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                {txn.fee !== undefined && txn.fee > 0 && (
+                  <div className="flex items-center justify-between text-neutral-600">
+                    <span>Fee</span>
+                    <span className="font-semibold text-neutral-900">
+                      ₦{txn.fee.toLocaleString()}
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-neutral-900 font-bold pt-3 border-t border-neutral-100">
                   <span>Total</span>
                   <span>₦{txn.amount.toLocaleString()}</span>
@@ -367,16 +503,20 @@ export default function WalletPage() {
                 </div>
                 <div className="flex items-center justify-between text-neutral-500">
                   <span>Method</span>
-                  <span className="font-semibold text-neutral-900">Bluefixx Wallet</span>
+                  <span className="font-semibold text-neutral-900">{txn.method}</span>
                 </div>
-                <div className="flex items-center justify-between text-neutral-500 pt-2 border-t border-neutral-100">
-                  <span>Balance before</span>
-                  <span className="text-neutral-800">₦{txn.balanceBefore.toLocaleString()}</span>
-                </div>
-                <div className="flex items-center justify-between text-neutral-500">
-                  <span>Balance after</span>
-                  <span className="font-bold text-[#001B40]">₦{txn.balanceAfter.toLocaleString()}</span>
-                </div>
+                {txn.balanceBefore !== undefined && (
+                  <div className="flex items-center justify-between text-neutral-500 pt-2 border-t border-neutral-100">
+                    <span>Balance before</span>
+                    <span className="text-neutral-800">₦{txn.balanceBefore.toLocaleString()}</span>
+                  </div>
+                )}
+                {txn.balanceAfter !== undefined && (
+                  <div className="flex items-center justify-between text-neutral-500">
+                    <span>Balance after</span>
+                    <span className="font-bold text-[#001B40]">₦{txn.balanceAfter.toLocaleString()}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -527,7 +667,7 @@ export default function WalletPage() {
                     Payment methods
                   </span>
                   <span className="text-[11px] text-neutral-400 block truncate">
-                    Access Bank ···· 1416 · Default
+                    Default payout bank
                   </span>
                 </div>
               </div>
@@ -711,25 +851,56 @@ export default function WalletPage() {
             </p>
 
             <form onSubmit={handleSavePin} className="space-y-5">
-              <div className="flex items-center justify-center gap-3">
-                {[0, 1, 2, 3].map((idx) => (
-                  <input
-                    key={idx}
-                    type="password"
-                    maxLength={1}
-                    value={pinDigits[idx]}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const next = [...pinDigits];
-                      next[idx] = val;
-                      setPinDigits(next);
-                      if (val && e.target.nextElementSibling) {
-                        (e.target.nextElementSibling as HTMLInputElement).focus();
-                      }
-                    }}
-                    className="w-12 h-12 rounded-xl border border-neutral-200 text-center font-bold text-lg text-[#001B40] focus:outline-hidden focus:border-[#001B40]"
-                  />
-                ))}
+              {hasExistingPin && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-[#001B40] text-center">Current PIN</p>
+                  <div className="flex items-center justify-center gap-3">
+                    {[0, 1, 2, 3].map((idx) => (
+                      <input
+                        key={`cur-${idx}`}
+                        type="password"
+                        maxLength={1}
+                        value={currentPinDigits[idx]}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const next = [...currentPinDigits];
+                          next[idx] = val;
+                          setCurrentPinDigits(next);
+                          if (val && e.target.nextElementSibling) {
+                            (e.target.nextElementSibling as HTMLInputElement).focus();
+                          }
+                        }}
+                        className="w-12 h-12 rounded-xl border border-neutral-200 text-center font-bold text-lg text-[#001B40] focus:outline-hidden focus:border-[#001B40]"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {hasExistingPin && (
+                  <p className="text-xs font-semibold text-[#001B40] text-center">New PIN</p>
+                )}
+                <div className="flex items-center justify-center gap-3">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <input
+                      key={idx}
+                      type="password"
+                      maxLength={1}
+                      value={pinDigits[idx]}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const next = [...pinDigits];
+                        next[idx] = val;
+                        setPinDigits(next);
+                        if (val && e.target.nextElementSibling) {
+                          (e.target.nextElementSibling as HTMLInputElement).focus();
+                        }
+                      }}
+                      className="w-12 h-12 rounded-xl border border-neutral-200 text-center font-bold text-lg text-[#001B40] focus:outline-hidden focus:border-[#001B40]"
+                    />
+                  ))}
+                </div>
               </div>
 
               <button
@@ -766,24 +937,39 @@ export default function WalletPage() {
             </div>
 
             <div className="space-y-2">
-              <div className="p-3 rounded-2xl border border-blue-200 bg-blue-50/50 flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-xs text-[#001B40] block">Access Bank ···· 1416</span>
-                  <span className="text-[10px] text-blue-700 font-semibold">Default withdrawal account</span>
-                </div>
-                <span className="text-xs font-bold text-emerald-600">✓ Active</span>
-              </div>
+              {savedBanks.length === 0 ? (
+                <p className="text-xs text-neutral-500 text-center py-3">
+                  No payout bank accounts saved yet.
+                </p>
+              ) : (
+                savedBanks.map((bank) => (
+                  <div
+                    key={bank.id}
+                    className="p-3 rounded-2xl border border-blue-200 bg-blue-50/50 flex items-center justify-between"
+                  >
+                    <div>
+                      <span className="font-bold text-xs text-[#001B40] block">
+                        {bank.bankName} · ••••{bank.accountNumber.slice(-4)}
+                      </span>
+                      <span className="text-[10px] text-blue-700 font-semibold">
+                        {bank.accountName}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-emerald-600">✓ Saved</span>
+                  </div>
+                ))
+              )}
             </div>
 
             <button
               type="button"
               onClick={() => {
                 setIsPaymentMethodsModalOpen(false);
-                toast.success("Add bank account form will be available shortly.");
+                setActiveView("withdraw");
               }}
-              className="w-full py-2.5 border border-dashed border-neutral-300 hover:border-neutral-400 text-neutral-700 text-xs font-semibold rounded-xl"
+              className="w-full py-2.5 border border-dashed border-neutral-300 hover:border-neutral-400 text-neutral-700 text-xs font-semibold rounded-xl cursor-pointer"
             >
-              + Add another bank account
+              + Add or manage bank account
             </button>
           </div>
         </div>

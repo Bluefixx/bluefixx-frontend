@@ -28,14 +28,9 @@ export function TalentReviewsSuite({
   enrollmentId,
 }: TalentReviewsSuiteProps) {
   const [viewState, setViewState] = useState<"pending" | "form" | "submitted">(initialState);
-  const [rating, setRating] = useState(4);
-  const [selectedChips, setSelectedChips] = useState<string[]>([
-    "Patient mentor",
-    "Safe workshop",
-  ]);
-  const [reviewText, setReviewText] = useState(
-    "He teaches patiently and makes sure you can do each step yourself before moving on."
-  );
+  const [rating, setRating] = useState(0);
+  const [selectedChips, setSelectedChips] = useState<string[]>([]);
+  const [reviewText, setReviewText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const chips = [
@@ -321,7 +316,7 @@ export function TalentReviewsSuite({
             Reviews build trust
           </h3>
           <p className="font-sans text-xs text-neutral-500 leading-relaxed">
-            Your review will appear on John&apos;s master profile. Constructive feedback helps future apprentices find the right trade mentor and reflects your completed training history.
+            Your review will appear on {artisanName}&apos;s master profile. Constructive feedback helps future apprentices find the right trade mentor and reflects your completed training history.
           </p>
         </div>
       </div>

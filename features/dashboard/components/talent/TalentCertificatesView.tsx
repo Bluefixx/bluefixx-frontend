@@ -25,7 +25,10 @@ export function TalentCertificatesView({
 
     getTalentHomeApi()
       .then(async (home) => {
-        const enrollmentId = home?.enrollments?.[0]?.id;
+        const completedEnrollment =
+          home?.enrollments?.find((e) => e.status === "COMPLETED") ||
+          home?.enrollments?.[0];
+        const enrollmentId = completedEnrollment?.id;
         if (!enrollmentId) {
           if (isMounted) setCertificate(null);
           return;

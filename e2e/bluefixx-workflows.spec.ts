@@ -141,6 +141,9 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
           },
         });
       }
+      if (url.includes("/auth/refresh")) {
+        return jsonResponse(route, { accessToken: "e2e-access-token", expiresIn: 900 });
+      }
       if (url.includes("/accounts/me")) {
         return jsonResponse(route, {
           user: {
@@ -179,6 +182,9 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
       const url = route.request().url();
       const method = route.request().method();
 
+      if (url.includes("/auth/refresh")) {
+        return jsonResponse(route, { accessToken: "e2e-access-token", expiresIn: 900 });
+      }
       if (url.includes("/accounts/me")) {
         return jsonResponse(route, {
           user: {
@@ -377,6 +383,9 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
       const url = route.request().url();
       const method = route.request().method();
 
+      if (url.includes("/auth/refresh")) {
+        return jsonResponse(route, { accessToken: "e2e-access-token", expiresIn: 900 });
+      }
       if (url.includes("/accounts/me")) {
         return jsonResponse(route, {
           user: {
@@ -565,6 +574,8 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
     // View request -> Send Quote -> Withdraw real offerId
     await page.getByRole("button", { name: "View request" }).click();
     await expect(page.getByText("Fix Kitchen Pipe Leak").first()).toBeVisible();
+    await page.getByPlaceholder("30,000").fill("30000");
+    await page.locator("textarea").first().fill("Replace corroded pipe and pressure test.");
     await page.getByRole("button", { name: /send quote/i }).click();
 
     await expect(page.getByRole("heading", { name: "Quote Sent", exact: true })).toBeVisible();
@@ -609,6 +620,9 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
       const url = route.request().url();
       const method = route.request().method();
 
+      if (url.includes("/auth/refresh")) {
+        return jsonResponse(route, { accessToken: "e2e-access-token", expiresIn: 900 });
+      }
       if (url.includes("/accounts/me")) {
         return jsonResponse(route, {
           user: {
@@ -817,6 +831,9 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
       const url = route.request().url();
       const method = route.request().method();
 
+      if (url.includes("/auth/refresh")) {
+        return jsonResponse(route, { accessToken: "e2e-access-token", expiresIn: 900 });
+      }
       if (url.includes("/auth/me")) {
         return jsonResponse(route, {
           user: {
@@ -963,6 +980,9 @@ test.describe("Bluefixx E2E: OAuth, OTP Channel, Role Switching, Customer <-> Ar
       const url = route.request().url();
       const method = route.request().method();
 
+      if (url.includes("/auth/refresh")) {
+        return jsonResponse(route, { accessToken: "e2e-access-token", expiresIn: 900 });
+      }
       if (url.includes("/auth/me")) {
         return jsonResponse(route, {
           user: {

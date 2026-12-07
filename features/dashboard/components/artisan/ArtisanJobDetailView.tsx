@@ -391,7 +391,12 @@ export function ArtisanJobDetailView({
           <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-2xs space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-900 flex items-center justify-center font-heading font-extrabold text-sm shrink-0">
-                DC
+                {(job.customerName || "C")
+                  .split(" ")
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase())
+                  .join("") || "C"}
               </div>
               <div>
                 <h3 className="font-heading font-bold text-sm text-[#0F1115]">
@@ -504,10 +509,9 @@ export function ArtisanJobDetailView({
                     try {
                       await declineJobApi(job.id, { reason: "Artisan declined" });
                       toast.success("Job offer declined.");
-                    } catch {
-                      toast("Job offer declined.");
-                    } finally {
                       onBack();
+                    } catch (err: unknown) {
+                      toast.error(err instanceof Error ? err.message : "Failed to decline job offer.");
                     }
                   }}
                   className="w-full py-2 text-neutral-400 hover:text-neutral-700 font-sans font-medium text-xs text-center transition-colors cursor-pointer"

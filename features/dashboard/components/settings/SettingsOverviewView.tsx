@@ -7,6 +7,8 @@ import toast from "react-hot-toast";
 import { useAuth } from "@/lib/stores/auth-store";
 import { useTranslations } from "@/components/shared/LanguageProvider";
 import { getWalletApi } from "@/lib/api/wallet";
+import { logoutApi } from "@/lib/api/auth";
+import { requestSecurityChallengeApi, confirmSecurityChallengeApi } from "@/lib/api/account";
 
 interface SettingsOverviewViewProps {
   onNavigate: (tab: "personal-details" | "pin" | "notifications" | "language" | "support" | "report-problem" | "referral") => void;
@@ -23,10 +25,22 @@ export function SettingsOverviewView({
   onNavigate,
   userData,
 }: SettingsOverviewViewProps) {
-  const { walletBalance, setWalletBalance, resetAuth } = useAuth();
+  const { user, walletBalance, setWalletBalance, resetAuth } = useAuth();
   const t = useTranslations("settings.overview");
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deleteChallengeId, setDeleteChallengeId] = useState<string | null>(null);
+  const [deleteOtpCode, setDeleteOtpCode] = useState("");
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+
+  const languageLabelMap: Record<string, string> = {
+    en: "English (Nigeria)",
+    pcm: "Nigerian Pidgin",
+    yo: "Yoruba",
+    ig: "Igbo",
+    ha: "Hausa",
+  };
+  const currentLanguageLabel = languageLabelMap[(user as any)?.language || "en"] || "English (Nigeria)";
 
   useEffect(() => {
     let mounted = true;
@@ -186,7 +200,7 @@ export function SettingsOverviewView({
                     {t("language")}
                   </span>
                   <span className="text-xs text-neutral-400">
-                    English (Nigeria)
+                    {currentLanguageLabel}
                   </span>
                 </div>
                 <svg className="w-4 h-4 text-neutral-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -350,10 +364,15 @@ export function SettingsOverviewView({
             <div className="flex items-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setIsLogoutModalOpen(false);
-                  toast.success("Logged out successfully");
+                  try {
+                    await logoutApi();
+                  } catch {
+                    // Best-effort server logout
+                  }
                   resetAuth();
+                  toast.success("Logged out successfully");
                 }}
                 className="flex-1 py-3 bg-[#001B40] hover:bg-[#074292] text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-sm"
               >
@@ -381,22 +400,65 @@ export function SettingsOverviewView({
               Delete Bluefixx account?
             </h3>
             <p className="text-xs text-neutral-500 leading-relaxed">
-              You will need your phone number and OTP to sign back in. Active jobs continue on round.
+              {deleteChallengeId
+                ? "Enter the 6-digit verification code sent to your phone/email to permanently delete your account."
+                : "This action permanently deletes your Bluefixx account. We will send a verification code to confirm."}
             </p>
+            {deleteChallengeId && (
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Enter 6-digit OTP"
+                value={deleteOtpCode}
+                onChange={(e) => setDeleteOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-sm font-mono tracking-widest text-center text-[#001B40] focus:outline-hidden focus:border-[#001B40]"
+              />
+            )}
             <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingAccount}
+                onClick={async () => {
+                  setIsDeletingAccount(true);
+                  try {
+                    if (!deleteChallengeId) {
+                      const res = await requestSecurityChallengeApi("DELETE");
+                      setDeleteChallengeId(res.challengeId);
+                      toast.success("Verification code sent to your phone/email.");
+                    } else {
+                      if (deleteOtpCode.length < 4) {
+                        toast.error("Please enter the verification code.");
+                        return;
+                      }
+                      await confirmSecurityChallengeApi({
+                        challengeId: deleteChallengeId,
+                        code: deleteOtpCode,
+                        purpose: "DELETE",
+                      });
+                      setIsDeleteModalOpen(false);
+                      setDeleteChallengeId(null);
+                      setDeleteOtpCode("");
+                      resetAuth();
+                      toast.success("Your account has been deleted.");
+                    }
+                  } catch (err: unknown) {
+                    toast.error(err instanceof Error ? err.message : "Failed to process account deletion.");
+                  } finally {
+                    setIsDeletingAccount(false);
+                  }
+                }}
+                className="flex-1 py-3 bg-[#DC2626] hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-2xs"
+              >
+                {isDeletingAccount ? "Processing..." : deleteChallengeId ? "Confirm Delete" : "Send Code"}
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setIsDeleteModalOpen(false);
-                  toast.error("Account deletion requested. Support will contact you.");
+                  setDeleteChallengeId(null);
+                  setDeleteOtpCode("");
                 }}
-                className="flex-1 py-3 bg-[#DC2626] hover:bg-red-700 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer shadow-2xs"
-              >
-                Delete
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsDeleteModalOpen(false)}
                 className="flex-1 py-3 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-200 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
               >
                 Cancel

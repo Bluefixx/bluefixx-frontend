@@ -26,8 +26,11 @@ export function TalentProfileSettingsView({
   onOpenReportProblem,
   onOpenReferrals,
 }: TalentProfileSettingsViewProps) {
-  const { user, logout } = useAuth();
-  const userName = user?.fullName || "Daniel Eze";
+  const { user, walletBalance, locationName, logout } = useAuth();
+  const userName = user?.fullName || "Talent Account";
+  const userLocation = locationName || "Nigeria";
+  const userPhone = user?.phone || "No phone on file";
+  const formattedBalance = `₦${(walletBalance ?? 0).toLocaleString("en-NG")}`;
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16 select-none animate-in fade-in duration-200">
@@ -58,7 +61,7 @@ export function TalentProfileSettingsView({
               {userName}
             </h2>
             <p className="font-sans text-xs text-neutral-400 font-medium">
-              Enugu, Nigeria
+              {userLocation}
             </p>
           </div>
         </div>
@@ -91,7 +94,7 @@ export function TalentProfileSettingsView({
                   Personal details
                 </p>
                 <p className="font-sans text-xs text-neutral-400">
-                  +234 810 142 7789
+                  {userPhone}
                 </p>
               </div>
               <span className="text-neutral-400 text-sm">›</span>
@@ -198,7 +201,7 @@ export function TalentProfileSettingsView({
                   Bluefixx Wallet
                 </p>
                 <p className="font-sans text-xs text-neutral-400">
-                  Balance: <span className="font-semibold text-neutral-700">₦185,500</span>
+                  Balance: <span className="font-semibold text-neutral-700">{formattedBalance}</span>
                 </p>
               </div>
               <span className="text-neutral-400 text-sm">›</span>

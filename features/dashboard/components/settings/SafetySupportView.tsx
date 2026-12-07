@@ -1,8 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { getBookingsApi } from "@/lib/api/bookings";
+import { getAccountProfileApi } from "@/lib/api/account";
+import {
+  createSafetyLocationShareApi,
+  createSupportCaseApi,
+  getSafetyLocationSharesApi,
+  stopSafetyLocationShareApi,
+} from "@/lib/api/support";
 
 interface SafetySupportViewProps {
   onBack: () => void;
@@ -14,6 +22,58 @@ export function SafetySupportView({ onBack }: SafetySupportViewProps) {
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [selectedIssue, setSelectedIssue] = useState<string>("Feel unsafe with the artisan");
   const [issueDetails, setIssueDetails] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSharingLocation, setIsSharingLocation] = useState(false);
+  const [activeShareId, setActiveShareId] = useState<string | null>(null);
+  const [activeBooking, setActiveBooking] = useState<{
+    id: string;
+    title: string;
+    artisanName: string;
+    status: string;
+  } | null>(null);
+  const [emergencyContact, setEmergencyContact] = useState<{
+    name: string;
+    phone: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.allSettled([
+      getBookingsApi({ limit: 10 }),
+      getAccountProfileApi(),
+      getSafetyLocationSharesApi(),
+    ]).then(([bookingsRes, profileRes, sharesRes]) => {
+      if (!mounted) return;
+      if (bookingsRes.status === "fulfilled" && Array.isArray(bookingsRes.value)) {
+        const active = bookingsRes.value.find(
+          (b: any) => !["COMPLETED", "CANCELLED"].includes(String(b.status || "").toUpperCase())
+        );
+        if (active) {
+          setActiveBooking({
+            id: active.id,
+            title: (active as any).service?.name || (active as any).quote?.title || "Active Booking",
+            artisanName: (active as any).artisan?.fullName || "Assigned Artisan",
+            status: active.status,
+          });
+        }
+      }
+      if (profileRes.status === "fulfilled" && profileRes.value) {
+        const p = profileRes.value as any;
+        const name = p?.settings?.emergencyName || p?.emergencyContact?.name;
+        const phone = p?.settings?.emergencyPhone || p?.emergencyContact?.phone;
+        if (name || phone) {
+          setEmergencyContact({ name: name || "Emergency Contact", phone: phone || "" });
+        }
+      }
+      if (sharesRes.status === "fulfilled" && Array.isArray(sharesRes.value)) {
+        const activeShare = sharesRes.value.find((s) => s.active);
+        if (activeShare) setActiveShareId(activeShare.id);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const issueOptions = [
     "Feel unsafe with the artisan",
@@ -24,16 +84,77 @@ export function SafetySupportView({ onBack }: SafetySupportViewProps) {
     "Other safety concern",
   ];
 
-  const handleShareLocation = () => {
-    navigator.clipboard.writeText("https://maps.google.com/?q=6.4528,7.5103");
-    toast.success("GPS Location shared with Ada Eze & Bluefixx Support Desk");
+  const handleShareLocation = async () => {
+    if (activeShareId) {
+      setIsSharingLocation(true);
+      try {
+        await stopSafetyLocationShareApi(activeShareId);
+        setActiveShareId(null);
+        toast.success("Live location sharing stopped.");
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : "Failed to stop location sharing.");
+      } finally {
+        setIsSharingLocation(false);
+      }
+      return;
+    }
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is not supported in this browser.");
+      return;
+    }
+
+    setIsSharingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const share = await createSafetyLocationShareApi({
+            emergencyContactName: emergencyContact?.name || "BlueFixx Emergency Contact",
+            ...(emergencyContact?.phone ? { emergencyContactPhone: emergencyContact.phone } : {}),
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            contextType: activeBooking ? "BOOKING" : "GENERAL",
+            ...(activeBooking ? { contextId: activeBooking.id } : {}),
+            expiresInMinutes: 120,
+          });
+          setActiveShareId(share.id);
+          toast.success("Live GPS location shared with BlueFixx Safety Desk");
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : "Failed to share GPS location.");
+        } finally {
+          setIsSharingLocation(false);
+        }
+      },
+      () => {
+        setIsSharingLocation(false);
+        toast.error("Please allow location access to share your live GPS.");
+      }
+    );
   };
 
-  const handleSubmitSafetyReport = (e: React.FormEvent) => {
+  const handleSubmitSafetyReport = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsReportModalOpen(false);
-    setViewState("submitted");
-    toast.error("Safety desk alerted. A safety agent is responding.", { icon: "🚨" });
+    const fullDescription = `${selectedIssue}${issueDetails.trim() ? `: ${issueDetails.trim()}` : ""}`;
+    if (fullDescription.length < 10) {
+      toast.error("Please provide at least 10 characters describing the safety issue.");
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      await createSupportCaseApi({
+        kind: "SAFETY",
+        category: selectedIssue === "Damage to my property" ? "PROPERTY_DAMAGE" : "SAFETY",
+        description: fullDescription,
+        ...(activeBooking?.id ? { bookingId: activeBooking.id } : {}),
+      });
+      setIsReportModalOpen(false);
+      setViewState("submitted");
+      toast.success("Safety desk alerted. A safety agent is responding.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit safety report.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -300,22 +421,28 @@ export function SafetySupportView({ onBack }: SafetySupportViewProps) {
             </div>
 
             {/* Details */}
-            <div className="space-y-2 text-xs pt-1">
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-400">Job</span>
-                <span className="font-bold text-[#001B40]">Bathroom Plumbing Repair</span>
+            {activeBooking ? (
+              <div className="space-y-2 text-xs pt-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-400">Job</span>
+                  <span className="font-bold text-[#001B40]">{activeBooking.title}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-400">With</span>
+                  <span className="font-semibold text-neutral-800">{activeBooking.artisanName}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-neutral-400">Status</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                    {activeBooking.status}
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-400">With</span>
-                <span className="font-semibold text-neutral-800">Emeka Okafor (Artisan)</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-neutral-400">Status</span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[11px]">
-                  Secured
-                </span>
-              </div>
-            </div>
+            ) : (
+              <p className="text-xs text-neutral-500 pt-1">
+                No active booking right now. You can still share your live GPS or alert the safety desk anytime.
+              </p>
+            )}
           </div>
 
           {/* Emergency Contact Card */}
@@ -323,16 +450,29 @@ export function SafetySupportView({ onBack }: SafetySupportViewProps) {
             <h3 className="font-heading font-bold text-sm text-[#001B40]">
               Emergency contact
             </h3>
-            <div className="text-xs">
-              <span className="font-bold text-neutral-800 block">Ada Eze</span>
-              <span className="text-neutral-500 block">+234 809 221 9049</span>
-            </div>
+            {emergencyContact ? (
+              <div className="text-xs">
+                <span className="font-bold text-neutral-800 block">{emergencyContact.name}</span>
+                {emergencyContact.phone && (
+                  <span className="text-neutral-500 block">{emergencyContact.phone}</span>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-neutral-500">
+                Add an emergency contact in Personal Details to notify them quickly.
+              </p>
+            )}
             <button
               type="button"
+              disabled={isSharingLocation}
               onClick={handleShareLocation}
-              className="w-full py-2.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold transition-colors cursor-pointer"
+              className="w-full py-2.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 disabled:opacity-50 text-neutral-800 text-xs font-bold transition-colors cursor-pointer"
             >
-              Share my location
+              {isSharingLocation
+                ? "Updating location..."
+                : activeShareId
+                ? "Stop sharing location"
+                : "Share my location"}
             </button>
           </div>
         </div>

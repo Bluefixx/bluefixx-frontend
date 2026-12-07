@@ -118,6 +118,7 @@ export type TalentApplicationStatus =
   | "SUBMITTED"
   | "UNDER_REVIEW"
   | "ACCEPTED"
+  | "ENROLLED"
   | "DECLINED"
   | "WITHDRAWN"
   | "EXPIRED";
@@ -152,6 +153,7 @@ export interface TalentApplicationListItem {
   };
   enrollment: TalentEnrollmentSummary | null;
   createdAt?: string;
+  decisionNote?: string | null;
   decisionReason?: string;
 }
 
@@ -204,7 +206,7 @@ export interface TalentAssignment {
   title: string;
   description?: string;
   dueDate?: string;
-  status: "PENDING" | "SUBMITTED" | "REVIEWED" | "APPROVED";
+  status: "PENDING" | "ASSIGNED" | "SUBMITTED" | "COMPLETED" | "REVIEWED" | "APPROVED";
   submission?: string;
   submittedAt?: string;
   mediaIds?: string[];

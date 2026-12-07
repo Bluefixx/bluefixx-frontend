@@ -104,8 +104,9 @@ export function PersonalDetailsView({
         setAvatarMediaId(res.id);
         toast.success("Profile photo uploaded");
       }
-    } catch {
-      toast.success("Profile photo updated locally");
+    } catch (err: unknown) {
+      setAvatarPreview(user?.avatarUrl || "");
+      toast.error(err instanceof Error ? err.message : "Failed to upload profile photo.");
     }
   };
 
@@ -132,15 +133,12 @@ export function PersonalDetailsView({
         photoId: avatarMediaId,
         emergencyName: emergencyName.trim(),
         emergencyPhone: sanitizedEmergencyPhone,
-        language: "en",
       });
 
       if (user) {
         setUser({
           ...user,
           fullName: updatedFullName,
-          email: email.trim(),
-          phone: phone.trim(),
           avatarUrl: avatarPreview || user.avatarUrl,
         });
       }
@@ -271,8 +269,8 @@ export function PersonalDetailsView({
               <input
                 type="text"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 text-xs sm:text-sm font-medium text-neutral-900 focus:outline-hidden focus:border-[#001B40] transition-colors"
+                readOnly
+                className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-neutral-50 text-xs sm:text-sm font-medium text-neutral-500 cursor-not-allowed"
               />
             </div>
 
@@ -284,8 +282,8 @@ export function PersonalDetailsView({
               <input
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 text-xs sm:text-sm font-medium text-neutral-900 focus:outline-hidden focus:border-[#001B40] transition-colors"
+                readOnly
+                className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 bg-neutral-50 text-xs sm:text-sm font-medium text-neutral-500 cursor-not-allowed"
               />
             </div>
 

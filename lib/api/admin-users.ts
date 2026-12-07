@@ -261,7 +261,7 @@ export function mapBackendAccountToAdminUser(
 
   const ratingCount = item.artisan?.ratingCount ?? 0;
   const ratingTotal = item.artisan?.ratingTotal ?? 0;
-  const avgRating = ratingCount > 0 ? Number((ratingTotal / ratingCount).toFixed(1)) : 5.0;
+  const avgRating = ratingCount > 0 ? Number((ratingTotal / ratingCount).toFixed(1)) : 0;
 
   // 6. User Code (Backend uses UUID id; derive readable code or extract from profile)
   const shortCode = `U-${item.id.replace(/-/g, "").slice(0, 5).toUpperCase()}`;
@@ -284,21 +284,40 @@ export function mapBackendAccountToAdminUser(
     : "Recently";
 
   // Check detail-specific fields if available
-  const detail = item as BackendAdminAccountDetailResponse;
-  const bankAccount = detail.payoutAccount
+  const detail = item as BackendAdminAccountDetailResponse & {
+    BankAccount_userId?: Array<{
+      bankCode?: string;
+      bankName?: string;
+      last4?: string;
+      accountNumberMasked?: string;
+      accountName?: string;
+      ownershipStatus?: string;
+      isApproved?: boolean;
+    }>;
+    control?: { internalNotes?: any[] };
+    adminControls?: { internalNotes?: any[] };
+  };
+  const primaryBank = detail.payoutAccount || detail.BankAccount_userId?.[0];
+  const bankAccount = primaryBank
     ? {
-        bankName: detail.payoutAccount.bankName || "Commercial Bank",
-        accountNumber: detail.payoutAccount.accountNumberMasked || "•••• ••••",
-        accountName: detail.payoutAccount.accountName || item.fullName,
-        isApproved: Boolean(detail.payoutAccount.isApproved),
+        bankName: primaryBank.bankName || (primaryBank as any).bankCode || "Bank Account",
+        accountNumber:
+          primaryBank.accountNumberMasked ||
+          ((primaryBank as any).last4 ? `•••• ${(primaryBank as any).last4}` : "•••• ••••"),
+        accountName: primaryBank.accountName || item.fullName,
+        isApproved: Boolean(
+          primaryBank.isApproved ?? (primaryBank as any).ownershipStatus === "VERIFIED"
+        ),
       }
     : undefined;
 
-  const internalNotes = detail.notes
-    ? detail.notes.map((n) => ({
-        id: n.id,
+  const rawNotes =
+    detail.notes ?? detail.control?.internalNotes ?? detail.adminControls?.internalNotes;
+  const internalNotes = Array.isArray(rawNotes)
+    ? rawNotes.map((n: any, idx: number) => ({
+        id: n.id || `note-${idx}`,
         author: n.author || "Admin",
-        text: n.text,
+        text: typeof n === "string" ? n : n.text || n.note || "",
         createdAt: n.createdAt
           ? new Date(n.createdAt).toLocaleDateString("en-GB", {
               day: "numeric",
@@ -500,4 +519,50 @@ export async function getAdminArtisanIdentityApi(
   return apiClient.get<BackendAdminIdentityEvidence>(
     `/admin/artisans/${encodeURIComponent(id)}/identity`
   );
+}
+
+/**
+ * 12. Impersonate an account (read-only audit token)
+ * POST /api/v1/admin/accounts/{id}/impersonate
+ */
+export async function impersonateAdminAccountApi(
+  id: string,
+  reason: string
+): Promise<{
+  accessToken: string;
+  sessionId: string;
+  expiresAt: string;
+  readOnlyAudit: boolean;
+  impersonatedBy: string;
+}> {
+  return apiClient.post(`/admin/accounts/${encodeURIComponent(id)}/impersonate`, { reason });
+}
+
+/**
+ * 13. Revoke an active impersonation session
+ * POST /api/v1/admin/impersonation/revoke
+ */
+export async function revokeAdminImpersonationApi(sessionId: string): Promise<{ revoked: boolean }> {
+  return apiClient.post("/admin/impersonation/revoke", { sessionId });
+}
+
+/**
+ * 14. Global admin search across users, jobs, bookings, and transactions
+ * GET /api/v1/admin/search?q=
+ */
+export async function adminGlobalSearchApi(q: string): Promise<{
+  query?: string;
+  results?: {
+    accounts?: unknown[];
+    jobs?: unknown[];
+    verifications?: unknown[];
+    cases?: unknown[];
+    programs?: unknown[];
+  };
+  users?: unknown[];
+  jobs?: unknown[];
+  bookings?: unknown[];
+  transactions?: unknown[];
+}> {
+  return apiClient.get("/admin/search", { params: { q } });
 }

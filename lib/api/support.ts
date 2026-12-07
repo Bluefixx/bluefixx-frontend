@@ -26,7 +26,12 @@ export async function getSupportCasesApi(): Promise<SupportCase[]> {
 export async function createSupportCaseApi(
   payload: CreateSupportCaseRequest
 ): Promise<SupportCase> {
-  return apiClient.post<SupportCase>("/support/cases", payload);
+  const { subject: _subject, ...rest } = payload;
+  const body = {
+    ...rest,
+    kind: rest.kind ?? "SUPPORT",
+  };
+  return apiClient.post<SupportCase>("/support/cases", body);
 }
 
 /**
@@ -74,8 +79,15 @@ export async function markSupportCaseReadApi(
 /**
  * Open or resume the private BlueFixx live support conversation
  */
-export async function openSupportChatApi(): Promise<{ conversationId: string }> {
-  return apiClient.post<{ conversationId: string }>("/support/chat", {});
+export async function openSupportChatApi(): Promise<{
+  id: string;
+  conversationId?: string;
+  status?: string;
+}> {
+  return apiClient.post<{ id: string; conversationId?: string; status?: string }>(
+    "/support/chat",
+    {}
+  );
 }
 
 /**
@@ -83,4 +95,79 @@ export async function openSupportChatApi(): Promise<{ conversationId: string }> 
  */
 export async function getSupportConversationsApi(): Promise<unknown[]> {
   return apiClient.get<unknown[]>("/support/conversations");
+}
+
+export interface SafetyLocationShare {
+  id: string;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  contactName?: string;
+  contactPhone?: string;
+  latitude: number;
+  longitude: number;
+  active: boolean;
+  expiresAt: string;
+  createdAt?: string;
+}
+
+/**
+ * Start a live safety location share with a trusted contact
+ */
+export async function createSafetyLocationShareApi(payload: {
+  contactName?: string;
+  contactPhone?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number;
+  contextType?: "BOOKING" | "TRAINING" | "GENERAL";
+  contextId?: string;
+  durationMinutes?: number;
+  expiresInMinutes?: number;
+}): Promise<SafetyLocationShare> {
+  const body = {
+    latitude: payload.latitude,
+    longitude: payload.longitude,
+    ...(payload.accuracyMeters !== undefined ? { accuracyMeters: payload.accuracyMeters } : {}),
+    ...(payload.contextType ? { contextType: payload.contextType } : {}),
+    ...(payload.contextId ? { contextId: payload.contextId } : {}),
+    ...(payload.emergencyContactName ?? payload.contactName
+      ? { emergencyContactName: payload.emergencyContactName ?? payload.contactName }
+      : {}),
+    ...(payload.emergencyContactPhone ?? payload.contactPhone
+      ? { emergencyContactPhone: payload.emergencyContactPhone ?? payload.contactPhone }
+      : {}),
+    ...(payload.expiresInMinutes !== undefined || payload.durationMinutes !== undefined
+      ? { expiresInMinutes: payload.expiresInMinutes ?? payload.durationMinutes }
+      : {}),
+  };
+  return apiClient.post<SafetyLocationShare>("/safety/location-shares", body);
+}
+
+/**
+ * List active safety location shares
+ */
+export async function getSafetyLocationSharesApi(): Promise<SafetyLocationShare[]> {
+  const data = await apiClient.get<SafetyLocationShare[] | { items: SafetyLocationShare[] }>(
+    "/safety/location-shares"
+  );
+  return Array.isArray(data) ? data : data?.items ?? [];
+}
+
+/**
+ * Update GPS coordinates on an active safety location share
+ */
+export async function updateSafetyLocationShareApi(
+  shareId: string,
+  payload: { latitude: number; longitude: number }
+): Promise<SafetyLocationShare> {
+  return apiClient.patch<SafetyLocationShare>(`/safety/location-shares/${shareId}`, payload);
+}
+
+/**
+ * Stop an active safety location share
+ */
+export async function stopSafetyLocationShareApi(shareId: string): Promise<{ active: boolean }> {
+  return apiClient.delete<{ active: boolean }>(`/safety/location-shares/${shareId}`);
 }

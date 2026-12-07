@@ -18,15 +18,23 @@ export function middleware(request: NextRequest) {
     pathname === '/signup' ||
     pathname === '/forgot-password' ||
     pathname === '/' ||
-    pathname === '/onboarding' ||
-    pathname.startsWith('/ops') ||
-    pathname.startsWith('/admin')
+    pathname === '/onboarding'
   ) {
     return NextResponse.next();
   }
 
-  // 2. Get active role from cookies
+  // 2. Get active role from cookies (client-side session indicator; layouts + backend enforce auth)
   const activeRole = request.cookies.get('bluefixx_active_role')?.value;
+  if (!activeRole) {
+    const loginUrl = new URL('/login', request.url);
+    loginUrl.searchParams.set('next', pathname + request.nextUrl.search);
+    return NextResponse.redirect(loginUrl);
+  }
+
+  // Admin routes are guarded by OpsLayout / backend ADMIN scope
+  if (pathname.startsWith('/ops') || pathname.startsWith('/admin')) {
+    return NextResponse.next();
+  }
 
   // 3. Handle dashboard root redirection
   if (pathname === '/dashboard') {

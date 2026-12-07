@@ -150,13 +150,11 @@ export interface BackendAdminJobDetailResponse extends BackendAdminJobItem {
 
 export interface ForceReleaseEscrowPayload {
   reason: string;
-  pin?: string;
 }
 
 export interface RefundEscrowPayload {
   amountKobo: number;
   reason: string;
-  pin?: string;
 }
 
 export interface RefundEscrowResponse {
@@ -180,7 +178,7 @@ export interface ArbitrateDisputePayload {
 export interface ArbitrateDisputeResponse {
   outcome: string;
   workerSharePercent: number;
-  refundBaseKobo: number;
+  refundBaseKobo: string | number;
 }
 
 // ============================================================================
@@ -259,17 +257,18 @@ export function mapBackendJobToAdminJob(
   // Dispute mapping
   let disputeDetailsMapped = undefined;
   if (detail.dispute) {
+    const rawDispute = detail.dispute as any;
     disputeDetailsMapped = {
-      raisedBy: detail.dispute.raisedBy || "CUSTOMER",
-      reason: detail.dispute.reason || "Dispute opened on booking",
-      customerClaim: detail.dispute.customerClaim || "Customer filed arbitration.",
-      workerRebuttal: detail.dispute.workerRebuttal,
-      createdAt: detail.dispute.createdAt
-        ? new Date(detail.dispute.createdAt).toLocaleString("en-GB")
+      raisedBy: rawDispute.raisedBy || "CUSTOMER",
+      reason: rawDispute.reason || rawDispute.category || "Dispute opened on booking",
+      customerClaim: rawDispute.customerClaim || rawDispute.description || "Customer filed arbitration.",
+      workerRebuttal: rawDispute.workerRebuttal,
+      createdAt: rawDispute.createdAt
+        ? new Date(rawDispute.createdAt).toLocaleString("en-GB")
         : "Recently",
-      status: detail.dispute.status === "RESOLVED" ? ("RESOLVED" as const) : ("OPEN" as const),
-      evidencePhotos: detail.dispute.evidencePhotos || [],
-      resolutionProposal: detail.dispute.resolutionProposal,
+      status: rawDispute.status === "RESOLVED" ? ("RESOLVED" as const) : ("OPEN" as const),
+      evidencePhotos: rawDispute.evidencePhotos || [],
+      resolutionProposal: rawDispute.resolutionProposal,
     };
   } else if (item.disputeCases && item.disputeCases.length > 0) {
     disputeDetailsMapped = {
@@ -293,20 +292,23 @@ export function mapBackendJobToAdminJob(
 
   // Activity log mapping
   const activityLogMapped = detail.events
-    ? detail.events.map((e) => ({
-        id: e.id,
-        timestamp: e.timestamp
-          ? new Date(e.timestamp).toLocaleString("en-GB", {
-              day: "numeric",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          : "Recently",
-        action: e.action,
-        actor: e.actor,
-        details: e.details,
-      }))
+    ? detail.events.map((e: any) => {
+        const ts = e.timestamp || e.createdAt;
+        return {
+          id: e.id,
+          timestamp: ts
+            ? new Date(ts).toLocaleString("en-GB", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })
+            : "Recently",
+          action: e.action || e.status || "Updated",
+          actor: e.actor || "System",
+          details: e.details || e.note,
+        };
+      })
     : undefined;
 
   return {

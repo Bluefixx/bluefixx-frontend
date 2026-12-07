@@ -125,16 +125,9 @@ export function mapBackendTradeToAdminTrade(item: BackendTradeItem): AdminTradeC
 
   // Normalize Average Job Value (kobo)
   let avgJobValueKobo = 0;
-  if (item.avgJobValueKobo !== undefined) {
-    avgJobValueKobo =
-      typeof item.avgJobValueKobo === "string"
-        ? parseInt(item.avgJobValueKobo, 10)
-        : item.avgJobValueKobo;
-  } else if (item.avgJobValue !== undefined) {
-    avgJobValueKobo =
-      typeof item.avgJobValue === "string"
-        ? parseInt(item.avgJobValue, 10)
-        : item.avgJobValue;
+  const rawAvg = (item as any).averageJobValueKobo ?? item.avgJobValueKobo ?? item.avgJobValue;
+  if (rawAvg !== undefined) {
+    avgJobValueKobo = typeof rawAvg === "string" ? parseInt(rawAvg, 10) : rawAvg;
   }
   if (isNaN(avgJobValueKobo)) avgJobValueKobo = 0;
 

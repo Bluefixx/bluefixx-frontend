@@ -9,6 +9,7 @@ import {
   getArtisanOnboardingApi,
   patchArtisanOnboardingApi,
   submitArtisanOnboardingApi,
+  getServicesCatalogApi,
 } from "@/lib/api/artisan";
 import { uploadMediaFile } from "@/lib/api/media";
 import { nairaToKobo } from "@/lib/utils/currency";
@@ -34,6 +35,36 @@ export function ArtisanOnboardingFlow({
   const [onboardingApproval, setOnboardingApproval] = useState<string>("DRAFT");
   const [feedbackMessage, setFeedbackMessage] = useState<string>("");
   const [identityAlreadySaved, setIdentityAlreadySaved] = useState(false);
+  const [catalogServices, setCatalogServices] = useState<Array<{ id: string; name: string }>>([]);
+  const [latitude, setLatitude] = useState<number>(6.4584);
+  const [longitude, setLongitude] = useState<number>(7.5464);
+
+  useEffect(() => {
+    let mounted = true;
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (mounted) {
+            setLatitude(pos.coords.latitude);
+            setLongitude(pos.coords.longitude);
+          }
+        },
+        () => {}
+      );
+    }
+
+    getServicesCatalogApi()
+      .then((services) => {
+        if (!mounted || !Array.isArray(services)) return;
+        const list = services.map((s: { id: string; name: string }) => ({ id: s.id, name: s.name }));
+        setCatalogServices(list);
+      })
+      .catch(() => {});
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Failure simulation state for Step 2
   const [showIdentityFailed, setShowIdentityFailed] = useState(false);
@@ -79,46 +110,48 @@ export function ArtisanOnboardingFlow({
   // -------------------------------------------------------------
   // STEP 3 STATE: Trade & service area
   // -------------------------------------------------------------
-  const availableTrades = [
-    "Plumbing",
-    "Electrical",
-    "Carpentry",
-    "Painting",
-    "POP Ceiling",
-    "Welding",
-    "AC Repair",
-    "Generator Repair",
-    "Masonry",
-    "Tiling",
-    "Cleaning",
-    "Solar installation",
-  ];
   const [selectedTrades, setSelectedTrades] = useState<string[]>([]);
   const [baseLocation, setBaseLocation] = useState(
     user?.city && user?.state ? `${user.city}, ${user.state}` : ""
   );
   const [travelDistance, setTravelDistance] = useState("10 km");
 
+  const toggleTrade = (tradeId: string) => {
+    if (selectedTrades.includes(tradeId)) {
+      if (selectedTrades.length === 1) {
+        toast.error("Please select at least one trade.");
+        return;
+      }
+      setSelectedTrades(selectedTrades.filter((t) => t !== tradeId));
+    } else {
+      setSelectedTrades([...selectedTrades, tradeId]);
+    }
+  };
+
   // -------------------------------------------------------------
   // STEP 4 STATE: Pricing
   // -------------------------------------------------------------
-  const [pricingRanges, setPricingRanges] = useState([
-    {
-      service: "Standard call-out / inspection",
-      min: "",
-      max: "",
-    },
-    {
-      service: "Repair & maintenance",
-      min: "",
-      max: "",
-    },
-    {
-      service: "Full installation",
-      min: "",
-      max: "",
-    },
-  ]);
+  const [pricingRanges, setPricingRanges] = useState<
+    Array<{ serviceId: string; service: string; min: string; max: string }>
+  >([]);
+
+  useEffect(() => {
+    if (selectedTrades.length === 0 || catalogServices.length === 0) return;
+    setPricingRanges((prev) => {
+      const prevMap = new Map(prev.map((p) => [p.serviceId, p]));
+      return selectedTrades.map((id) => {
+        const existing = prevMap.get(id);
+        if (existing) return existing;
+        const found = catalogServices.find((c) => c.id === id);
+        return {
+          serviceId: id,
+          service: found?.name || "Service",
+          min: "25,000",
+          max: "50,000",
+        };
+      });
+    });
+  }, [selectedTrades, catalogServices]);
 
   // -------------------------------------------------------------
   // STEP 5 STATE: Portfolio
@@ -154,6 +187,7 @@ export function ArtisanOnboardingFlow({
           if (draft.services && draft.services.length > 0) {
             setPricingRanges(
               draft.services.map((s) => ({
+                serviceId: s.serviceId,
                 service: s.description || "Service",
                 min: s.minimum ? String(Math.round(Number(s.minimum) / 100)) : "",
                 max: s.maximum ? String(Math.round(Number(s.maximum) / 100)) : "",
@@ -298,18 +332,6 @@ export function ArtisanOnboardingFlow({
     );
   };
 
-  const toggleTrade = (trade: string) => {
-    if (selectedTrades.includes(trade)) {
-      if (selectedTrades.length === 1) {
-        toast.error("Please select at least one trade.");
-        return;
-      }
-      setSelectedTrades(selectedTrades.filter((t) => t !== trade));
-    } else {
-      setSelectedTrades([...selectedTrades, trade]);
-    }
-  };
-
   const updatePrice = (
     index: number,
     field: "min" | "max",
@@ -320,24 +342,25 @@ export function ArtisanOnboardingFlow({
     setPricingRanges(updated);
   };
 
-  const handleUploadPortfolioPhoto = async (file: File) => {
+  const handleUploadPortfolioPhotos = async (files: FileList) => {
     setIsUploadingPortfolio(true);
     try {
-      const uploaded = await uploadMediaFile(file, "PORTFOLIO");
-      const previewUrl = uploaded.url || URL.createObjectURL(file);
-      const nextPhotos = [
-        ...portfolioPhotos,
-        {
-          id: uploaded.id,
-          url: previewUrl,
-          title: file.name.replace(/\.[^.]+$/, "") || "Completed job photo",
-        },
-      ];
+      const uploaded = await Promise.all(
+        Array.from(files).map(async (file) => {
+          const res = await uploadMediaFile(file, "PORTFOLIO");
+          return {
+            id: res.id,
+            url: res.url || URL.createObjectURL(file),
+            title: file.name.replace(/\.[^.]+$/, "") || "Completed job photo",
+          };
+        })
+      );
+      const nextPhotos = [...portfolioPhotos, ...uploaded];
       setPortfolioPhotos(nextPhotos);
       await patchArtisanOnboardingApi({
         portfolioIds: nextPhotos.map((p) => p.id),
       });
-      toast.success("Photo added to portfolio!");
+      toast.success(`${uploaded.length} photo(s) uploaded to portfolio!`);
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) return;
       toast.error(err instanceof Error ? err.message : "Failed to upload portfolio photo.");
@@ -401,7 +424,7 @@ export function ArtisanOnboardingFlow({
       setCurrentStep(2);
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) return;
-      toast.error(err instanceof Error ? err.message : "Failed to save details. Please try again.");
+      toast.error(err instanceof Error ? err.message : "Failed to save personal details.");
     } finally {
       setIsSaving(false);
     }
@@ -460,6 +483,10 @@ export function ArtisanOnboardingFlow({
       toast.error("Please select at least one trade.");
       return;
     }
+    if (selectedTrades.length === 0) {
+      toast.error("Please select at least one trade.");
+      return;
+    }
     if (!baseLocation.trim()) {
       toast.error("Please provide your base location.");
       return;
@@ -469,22 +496,28 @@ export function ArtisanOnboardingFlow({
       await patchArtisanOnboardingApi({
         area: baseLocation.trim(),
         radiusKm: parseInt(travelDistance, 10) || 10,
+        latitude,
+        longitude,
         tradeIds: selectedTrades,
       });
       setCurrentStep(4);
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) return;
-      toast.error(err instanceof Error ? err.message : "Failed to save service area.");
+      toast.error(err instanceof Error ? err.message : "Failed to save trade and service area.");
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleStep4Continue = async () => {
+    if (pricingRanges.length === 0) {
+      toast.error("Please select at least one trade in Step 3 first.");
+      return;
+    }
     setIsSaving(true);
     try {
-      const servicesPayload = pricingRanges.map((p, idx) => ({
-        serviceId: `svc-${idx}`,
+      const servicesPayload = pricingRanges.map((p) => ({
+        serviceId: p.serviceId,
         description: p.service,
         minimum: nairaToKobo(parseInt(p.min.replace(/,/g, ""), 10) || 0),
         maximum: nairaToKobo(parseInt(p.max.replace(/,/g, ""), 10) || 0),
@@ -495,7 +528,7 @@ export function ArtisanOnboardingFlow({
       setCurrentStep(5);
     } catch (err: unknown) {
       if (isUnauthorizedError(err)) return;
-      toast.error(err instanceof Error ? err.message : "Failed to save pricing.");
+      toast.error(err instanceof Error ? err.message : "Failed to save service pricing.");
     } finally {
       setIsSaving(false);
     }
@@ -508,6 +541,9 @@ export function ArtisanOnboardingFlow({
     }
     setIsSaving(true);
     try {
+      await patchArtisanOnboardingApi({
+        portfolioIds: portfolioPhotos.map((p) => p.id),
+      });
       await submitArtisanOnboardingApi();
       toast.success("Identity & application submitted for verification review!");
       onCompleteVerification();
@@ -625,24 +661,6 @@ export function ArtisanOnboardingFlow({
             <p className="text-xs sm:text-sm text-neutral-500 mt-0.5">
               {stepTitles[currentStep - 1]}
             </p>
-          </div>
-
-          {/* Quick Step Preview Pill for testing */}
-          <div className="flex items-center gap-1 self-start sm:self-auto bg-neutral-100 p-1 rounded-xl text-[11px] font-semibold text-neutral-600">
-            {[1, 2, 3, 4, 5].map((step) => (
-              <button
-                key={step}
-                type="button"
-                onClick={() => setCurrentStep(step)}
-                className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                  currentStep === step
-                    ? "bg-[#001B40] text-white font-bold"
-                    : "hover:bg-neutral-200/60"
-                }`}
-              >
-                Step {step}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -1076,20 +1094,20 @@ export function ArtisanOnboardingFlow({
                 What trade(s) do you offer? <span className="text-red-500">*</span>
               </label>
               <div className="flex flex-wrap gap-2">
-                {availableTrades.map((trade) => {
-                  const isSelected = selectedTrades.includes(trade);
+                {catalogServices.map((trade) => {
+                  const isSelected = selectedTrades.includes(trade.id);
                   return (
                     <button
-                      key={trade}
+                      key={trade.id}
                       type="button"
-                      onClick={() => toggleTrade(trade)}
+                      onClick={() => toggleTrade(trade.id)}
                       className={`px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer ${
                         isSelected
                           ? "bg-[#001B40] text-white shadow-2xs"
                           : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200/70"
                       }`}
                     >
-                      {trade}
+                      {trade.name}
                     </button>
                   );
                 })}
@@ -1238,7 +1256,7 @@ export function ArtisanOnboardingFlow({
                   Ranges, not fixed prices
                 </h3>
                 <p className="text-xs text-neutral-600 mt-2 leading-relaxed">
-                  Your range helps customers decide who to ask for a quote. BlueFixx deducts a 7% service fee from each completed job.
+                  Your range helps customers decide who to ask for a quote. BlueFixx adds a transparent platform fee for customers at checkout, so you keep 100% of your quoted base.
                 </p>
               </div>
             </div>
@@ -1291,10 +1309,12 @@ export function ArtisanOnboardingFlow({
                 ref={portfolioInputRef}
                 type="file"
                 accept="image/*"
+                multiple
                 className="hidden"
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) void handleUploadPortfolioPhoto(file);
+                  if (e.target.files && e.target.files.length > 0) {
+                    void handleUploadPortfolioPhotos(e.target.files);
+                  }
                   e.target.value = "";
                 }}
               />
@@ -1333,15 +1353,6 @@ export function ArtisanOnboardingFlow({
                   {portfolioPhotos.length} of 3 photos added
                 </p>
               )}
-
-              {/* Reset to 0 helper for testing empty state */}
-              <button
-                type="button"
-                onClick={() => setPortfolioPhotos([])}
-                className="text-[11px] text-neutral-400 hover:text-neutral-700 underline"
-              >
-                Clear photos (test 0 state)
-              </button>
             </div>
           </div>
 

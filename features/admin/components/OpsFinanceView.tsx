@@ -343,15 +343,31 @@ export function OpsFinanceView() {
     }
   }, [currentTab, fetchRefunds]);
 
+  const [withdrawalLimits, setWithdrawalLimits] = useState({
+    enabled: true,
+    minimum: 50000,
+    maximum: 50000000,
+    dailyMaximum: 100000000,
+  });
+
   // ── 5. Fetch Commission Policy (Tab 4) ─────────────────────────────────────
   const fetchCommissionPolicy = useCallback(async () => {
     try {
-      const policy = await getAdminCommissionPolicyApi();
-      const standardPercent = policy.standardBasisPoints ? policy.standardBasisPoints / 100 : 10;
+      const policy = (await getAdminCommissionPolicyApi()) as any;
+      const bp = policy.standard?.basisPoints ?? policy.standardBasisPoints;
+      const standardPercent = bp ? bp / 100 : 10;
       const flatFee = policy.withdrawalPolicy?.flatFee
         ? Math.round(policy.withdrawalPolicy.flatFee / 100)
-        : 100;
-      const categoryOverrides = (policy.categoryOverrides || []).map((o) => ({
+        : 0;
+      if (policy.withdrawalPolicy) {
+        setWithdrawalLimits({
+          enabled: policy.withdrawalPolicy.enabled ?? true,
+          minimum: Number(policy.withdrawalPolicy.minimum ?? 50000),
+          maximum: Number(policy.withdrawalPolicy.maximum ?? 50000000),
+          dailyMaximum: Number(policy.withdrawalPolicy.dailyMaximum ?? 100000000),
+        });
+      }
+      const categoryOverrides = (policy.categoryOverrides || []).map((o: any) => ({
         trade: o.tradeId,
         percent: o.basisPoints / 100,
       }));
@@ -440,7 +456,7 @@ export function OpsFinanceView() {
       async () => {
         try {
           const bookingId = tx.job.id;
-          await forceReleaseEscrowApi(bookingId, { reason: justification, pin: "1234" });
+          await forceReleaseEscrowApi(bookingId, { reason: justification });
           toast.success(`Escrow released for ${tx.id}. Worker wallet credited.`);
           fetchTransactions();
           fetchOverview();
@@ -468,7 +484,6 @@ export function OpsFinanceView() {
           await refundEscrowApi(bookingId, {
             reason,
             amountKobo: Math.round(refundAmount * 100),
-            pin: "1234",
           });
           toast.success(`Refund of ₦${refundAmount.toLocaleString()} processed for ${tx.id}.`);
           fetchTransactions();
@@ -564,10 +579,10 @@ export function OpsFinanceView() {
           basisPoints: Math.round(o.percent * 100),
         })),
         withdrawal: {
-          enabled: true,
-          minimum: 1000,
-          maximum: 1000000,
-          dailyMaximum: 2000000,
+          enabled: withdrawalLimits.enabled,
+          minimum: withdrawalLimits.minimum,
+          maximum: withdrawalLimits.maximum,
+          dailyMaximum: withdrawalLimits.dailyMaximum,
           flatFee: Math.round(newCfg.withdrawalFlatFee * 100),
         },
       });

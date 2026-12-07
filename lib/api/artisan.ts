@@ -772,7 +772,10 @@ export async function getArtisanAssessmentsApi(): Promise<unknown[]> {
   return apiClient.get<unknown[]>("/artisan/assessments");
 }
 
-export async function startArtisanAssessmentApi(payload: { tradeId: string }): Promise<unknown> {
+export async function startArtisanAssessmentApi(payload: {
+  tradeId: string;
+  stage: "KNOWLEDGE" | "PRACTICAL" | "PORTFOLIO" | "LIVE";
+}): Promise<unknown> {
   return apiClient.post("/artisan/assessments", payload);
 }
 
@@ -782,14 +785,14 @@ export async function getArtisanAssessmentByIdApi(id: string): Promise<unknown> 
 
 export async function submitAssessmentAnswersApi(
   id: string,
-  payload: { answers: Array<{ questionId: string; answer: string }> }
+  payload: { answers: number[] }
 ): Promise<unknown> {
   return apiClient.post(`/artisan/assessments/${id}/answers`, payload);
 }
 
 export async function submitAssessmentEvidenceApi(
   id: string,
-  payload: { mediaIds: string[]; notes?: string }
+  payload: { mediaIds: string[] }
 ): Promise<unknown> {
   return apiClient.post(`/artisan/assessments/${id}/evidence`, payload);
 }

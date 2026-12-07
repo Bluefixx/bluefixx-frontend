@@ -68,16 +68,20 @@ export function NotificationsSettingsView({ onBack }: NotificationsSettingsViewP
         const prefs = await getNotificationPreferencesApi();
         if (prefs) {
           setSettings((prev) =>
-            prev.map((s) => ({
-              ...s,
-              email: prefs.email ?? s.email,
-              sms: prefs.sms ?? s.sms,
-              push: prefs.push ?? s.push,
-            }))
+            prev.map((s) => {
+              const cat = (prefs as Record<string, any>)[s.id];
+              return {
+                ...s,
+                email: cat?.email ?? prefs.email ?? s.email,
+                sms: cat?.sms ?? prefs.sms ?? s.sms,
+                push: cat?.push ?? prefs.push ?? s.push,
+              };
+            })
           );
         }
-      } catch {
-        // Fallback silently to defaults
+      } catch (err) {
+        console.error("Failed to load notification preferences:", err);
+        toast.error("Could not load saved notification preferences.");
       }
     }
     fetchPreferences();
@@ -94,23 +98,18 @@ export function NotificationsSettingsView({ onBack }: NotificationsSettingsViewP
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      const emailEnabled = settings.some((s) => s.email);
-      const pushEnabled = settings.some((s) => s.push);
-      const smsEnabled = settings.some((s) => s.sms);
-
-      await updateNotificationPreferencesApi({
-        email: emailEnabled,
-        push: pushEnabled,
-        sms: smsEnabled,
-        jobUpdates: settings.find((s) => s.id === "jobs")?.push ?? true,
-        marketing: settings.find((s) => s.id === "promotions")?.email ?? false,
-      });
-    } catch {
-      // Graceful fallback
+      const payload: Record<string, { push: boolean; email: boolean; sms: boolean }> = {};
+      for (const s of settings) {
+        payload[s.id] = { push: s.push, email: s.email, sms: s.sms };
+      }
+      await updateNotificationPreferencesApi(payload);
+      toast.success("Notification preferences saved successfully");
+      onBack();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save notification preferences.");
+    } finally {
+      setIsSaving(false);
     }
-    setIsSaving(false);
-    toast.success("Notification preferences saved successfully");
-    onBack();
   };
 
   return (

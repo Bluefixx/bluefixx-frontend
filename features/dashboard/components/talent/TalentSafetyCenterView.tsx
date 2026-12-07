@@ -2,7 +2,11 @@
 
 import React, { useState } from "react";
 import toast from "react-hot-toast";
-import { createSupportCaseApi } from "@/lib/api/support";
+import {
+  createSupportCaseApi,
+  createSafetyLocationShareApi,
+} from "@/lib/api/support";
+import { useAuth } from "@/lib/stores/auth-store";
 
 interface TalentSafetyCenterViewProps {
   onBack: () => void;
@@ -17,6 +21,7 @@ export function TalentSafetyCenterView({
   artisanName = "Master Artisan",
   workshopAddress = "Verified Workshop",
 }: TalentSafetyCenterViewProps) {
+  const { user } = useAuth();
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [selectedIssue, setSelectedIssue] = useState("I feel unsafe at the workshop");
   const [details, setDetails] = useState("");
@@ -33,27 +38,49 @@ export function TalentSafetyCenterView({
   ];
 
   const handleShareLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      toast.error("Geolocation is not supported in this browser.");
+      return;
+    }
     setIsSharingLocation(true);
-    setTimeout(() => {
-      setIsSharingLocation(false);
-      toast.success("GPS location shared with emergency contact Ada Eze and Bluefixx Safety Desk");
-    }, 1200);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await createSafetyLocationShareApi({
+            contactName: user?.fullName || "Emergency Contact",
+            contactPhone: user?.phone || "+2348000000000",
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            durationMinutes: 120,
+          });
+          toast.success("GPS location shared with Bluefixx Safety Desk");
+        } catch (err: unknown) {
+          toast.error(err instanceof Error ? err.message : "Failed to share location.");
+        } finally {
+          setIsSharingLocation(false);
+        }
+      },
+      () => {
+        setIsSharingLocation(false);
+        toast.error("Please allow location access to share your live GPS.");
+      }
+    );
   };
 
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
+      const fullDesc = `${selectedIssue}${details.trim() ? `: ${details.trim()}` : " - Immediate safety review requested at workshop."}`;
       await createSupportCaseApi({
+        kind: "SAFETY",
         category: "SAFETY",
-        subject: selectedIssue,
-        description: details || "Immediate safety review requested at workshop.",
+        description: fullDesc,
       });
       setIsReportModalOpen(false);
       toast.success("Safety report submitted! A safety agent is dispatched to review.");
-    } catch {
-      setIsReportModalOpen(false);
-      toast.success("Safety report recorded! A safety agent is dispatched to review.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to submit safety report.");
     } finally {
       setIsSubmitting(false);
     }
@@ -281,9 +308,10 @@ export function TalentSafetyCenterView({
               <div className="pt-2">
                 <button
                   type="submit"
-                  className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-bold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer"
+                  disabled={isSubmitting}
+                  className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] disabled:opacity-50 text-white font-sans font-bold text-xs sm:text-sm shadow-xs transition-colors cursor-pointer"
                 >
-                  Submit to support
+                  {isSubmitting ? "Submitting..." : "Submit to support"}
                 </button>
               </div>
             </form>

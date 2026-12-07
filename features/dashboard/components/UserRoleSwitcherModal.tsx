@@ -73,18 +73,12 @@ export default function UserRoleSwitcherModal({
     }
   };
 
-  const handleToggleGraduation = () => {
-    const nextState = !apprenticeTrainingCompleted;
-    setApprenticeTrainingCompleted(nextState);
-    if (nextState) {
-      toast.success("Apprenticeship marked completed! Artisan switch unlocked.");
-    } else {
-      toast("Apprenticeship marked in-progress.", { icon: "ℹ️" });
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150"
+    >
       <div
         className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-md shadow-2xl border border-neutral-100 flex flex-col"
         onClick={(e) => e.stopPropagation()}
@@ -283,22 +277,6 @@ export default function UserRoleSwitcherModal({
               </svg>
             )}
           </div>
-        </div>
-
-        {/* Apprentice Training State Simulator */}
-        <div className="mt-4 pt-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500">
-          <span>Apprentice training status:</span>
-          <button
-            type="button"
-            onClick={handleToggleGraduation}
-            className={`font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-xs ${
-              apprenticeTrainingCompleted
-                ? "bg-green-100 text-green-700 hover:bg-green-200"
-                : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"
-            }`}
-          >
-            {apprenticeTrainingCompleted ? "✓ Training Completed" : "In Progress (Click to Complete)"}
-          </button>
         </div>
       </div>
     </div>

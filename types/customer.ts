@@ -348,12 +348,25 @@ export interface NotificationItem {
   createdAt: string;
 }
 
+export interface NotificationCategoryChannels {
+  push?: boolean;
+  email?: boolean;
+  sms?: boolean;
+}
+
 export interface NotificationPreferences {
-  email: boolean;
-  sms: boolean;
-  push: boolean;
-  jobUpdates: boolean;
-  marketing: boolean;
+  email?: boolean;
+  sms?: boolean;
+  push?: boolean;
+  jobUpdates?: boolean;
+  marketing?: boolean;
+  jobs?: NotificationCategoryChannels;
+  bookings?: NotificationCategoryChannels;
+  payments?: NotificationCategoryChannels;
+  messages?: NotificationCategoryChannels;
+  reviews?: NotificationCategoryChannels;
+  promotions?: NotificationCategoryChannels;
+  apprenticeships?: NotificationCategoryChannels;
 }
 
 // ── Addresses & Locations ────────────────────────────────────
@@ -426,6 +439,8 @@ export interface UpdateAccountRequest {
     relationship: string;
   };
   language?: string;
+  emailNotifications?: boolean;
+  smsNotifications?: boolean;
 }
 
 export interface UserSession {
@@ -570,10 +585,22 @@ export interface SupportCase {
 }
 
 export interface CreateSupportCaseRequest {
-  category: SupportCategory;
-  subject: string;
+  kind?: "SUPPORT" | "SAFETY" | "DISPUTE" | "WARRANTY" | "CONVERSATION_REPORT";
+  category:
+    | SupportCategory
+    | "WARRANTY"
+    | "WORK_INCOMPLETE"
+    | "POOR_QUALITY"
+    | "PROPERTY_DAMAGE"
+    | "SAFETY"
+    | "PAYMENT"
+    | "NO_SHOW"
+    | "CANCELLATION"
+    | "OTHER";
+  subject?: string;
   description: string;
   bookingId?: string;
+  quoteId?: string;
   mediaIds?: string[];
 }
 

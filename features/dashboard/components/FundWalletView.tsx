@@ -308,7 +308,7 @@ export function FundWalletView({
 
               <div className="flex items-center justify-between text-neutral-600">
                 <span>Method</span>
-                <span className="font-medium text-neutral-800">Paystack · Access Bank ···· 1416</span>
+                <span className="font-medium text-neutral-800">Paystack Checkout</span>
               </div>
 
               <div className="flex items-center justify-between text-neutral-600 pt-3 border-t border-neutral-100">
@@ -342,7 +342,7 @@ export function FundWalletView({
                 ₦{newBalance.toLocaleString()}
               </div>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-blue-200 text-xs">
-                <span>₦120,000 held for jobs in progress</span>
+                <span>Protected by BlueFixx Escrow</span>
               </div>
             </div>
 

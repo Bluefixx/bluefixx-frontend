@@ -16,23 +16,14 @@ let onAuthFailureCallback: (() => void) | null = null;
 
 export function setAccessToken(token: string | null) {
   inMemoryAccessToken = token;
+  // Never persist JWTs in web storage; clean up any legacy keys if present.
   if (typeof window !== "undefined") {
-    if (token) {
-      sessionStorage.setItem("bluefixx_access_token", token);
-      localStorage.setItem("bluefixx_access_token", token);
-    } else {
-      sessionStorage.removeItem("bluefixx_access_token");
-      localStorage.removeItem("bluefixx_access_token");
-    }
+    sessionStorage.removeItem("bluefixx_access_token");
+    localStorage.removeItem("bluefixx_access_token");
   }
 }
 
 export function getAccessToken(): string | null {
-  if (!inMemoryAccessToken && typeof window !== "undefined") {
-    inMemoryAccessToken =
-      sessionStorage.getItem("bluefixx_access_token") ||
-      localStorage.getItem("bluefixx_access_token");
-  }
   return inMemoryAccessToken;
 }
 

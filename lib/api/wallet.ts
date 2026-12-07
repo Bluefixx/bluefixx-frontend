@@ -94,9 +94,8 @@ export async function retryPaymentApi(
   status: string;
   checkoutUrl?: string;
 }> {
-  const headers: Record<string, string> = {};
-  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
-  return apiClient.post(`/payments/${id}/retry`, {}, { headers });
+  const key = idempotencyKey || crypto.randomUUID();
+  return apiClient.post(`/payments/${id}/retry`, {}, { headers: { "Idempotency-Key": key } });
 }
 
 /**

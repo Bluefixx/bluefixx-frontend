@@ -10,6 +10,7 @@ import {
   getAdminDashboardOverviewApi,
   BackendDashboardOverviewResponse,
 } from "@/lib/api/admin-dashboard";
+import { adminGlobalSearchApi } from "@/lib/api/admin-users";
 
 interface OpsHeaderProps {
   onOpenMobileMenu?: () => void;
@@ -28,8 +29,39 @@ export function OpsHeader({ onOpenMobileMenu }: OpsHeaderProps) {
   const router = useRouter();
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<{
+    accounts?: any[];
+    jobs?: any[];
+    verifications?: any[];
+    cases?: any[];
+    programs?: any[];
+  } | null>(null);
+  const [isSearching, setIsSearching] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults(null);
+      setIsSearchOpen(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await adminGlobalSearchApi(q);
+        setSearchResults(res?.results ?? null);
+        setIsSearchOpen(true);
+      } catch {
+        setSearchResults(null);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   // Dynamic attention alerts state
   const [attention, setAttention] = useState<BackendDashboardOverviewResponse["attention"] | null>(null);
@@ -183,9 +215,74 @@ export function OpsHeader({ onOpenMobileMenu }: OpsHeaderProps) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            onFocus={() => {
+              if (searchQuery.trim().length >= 2 && searchResults) setIsSearchOpen(true);
+            }}
             placeholder="Search users, jobs, transactions, disputes, tickets..."
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-neutral-100/80 hover:bg-neutral-100 focus:bg-white text-xs sm:text-sm text-neutral-900 border border-transparent focus:border-[#001B40] focus:outline-none transition-colors"
           />
+          {isSearchOpen && (
+            <div className="absolute left-0 right-0 top-full mt-2 bg-white rounded-2xl border border-neutral-200 shadow-xl z-50 max-h-80 overflow-y-auto p-2 space-y-2">
+              <div className="flex items-center justify-between px-2 py-1 text-[11px] text-neutral-400">
+                <span>{isSearching ? "Searching..." : `Results for "${searchQuery}"`}</span>
+                <button
+                  type="button"
+                  onClick={() => setIsSearchOpen(false)}
+                  className="text-neutral-500 hover:text-neutral-800 cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              {searchResults?.accounts?.slice(0, 4).map((a: any) => (
+                <button
+                  key={`acc-${a.id}`}
+                  type="button"
+                  onClick={() => {
+                    setIsSearchOpen(false);
+                    router.push(`/ops/users/${a.id}`);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-neutral-50 text-xs flex items-center justify-between cursor-pointer"
+                >
+                  <span className="font-semibold text-[#0F1115]">{a.fullName || a.email || a.id}</span>
+                  <span className="text-[10px] text-neutral-400 uppercase">User</span>
+                </button>
+              ))}
+              {searchResults?.jobs?.slice(0, 4).map((j: any) => (
+                <button
+                  key={`job-${j.id}`}
+                  type="button"
+                  onClick={() => {
+                    setIsSearchOpen(false);
+                    router.push(`/ops/jobs`);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-neutral-50 text-xs flex items-center justify-between cursor-pointer"
+                >
+                  <span className="font-semibold text-[#0F1115]">{j.title || j.id}</span>
+                  <span className="text-[10px] text-neutral-400 uppercase">Job</span>
+                </button>
+              ))}
+              {searchResults?.cases?.slice(0, 4).map((c: any) => (
+                <button
+                  key={`case-${c.id}`}
+                  type="button"
+                  onClick={() => {
+                    setIsSearchOpen(false);
+                    router.push(`/ops/disputes/${c.id}`);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl hover:bg-neutral-50 text-xs flex items-center justify-between cursor-pointer"
+                >
+                  <span className="font-semibold text-[#0F1115]">{c.category || c.kind || c.id}</span>
+                  <span className="text-[10px] text-neutral-400 uppercase">Case</span>
+                </button>
+              ))}
+              {!isSearching &&
+                !searchResults?.accounts?.length &&
+                !searchResults?.jobs?.length &&
+                !searchResults?.cases?.length && (
+                  <p className="px-3 py-2 text-xs text-neutral-400">No matching records found.</p>
+                )}
+            </div>
+          )}
         </div>
       </div>
 

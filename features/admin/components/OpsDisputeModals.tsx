@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import toast from "react-hot-toast";
 import { AdminDispute, DisputeEvidenceAttachment, DisputeParty } from "../types";
 import { getAdminAccountsApi, BackendAdminAccountItem } from "@/lib/api/admin-users";
 
@@ -51,7 +52,7 @@ export function OpsDisputeResolveModal({
 
   const handleProceed = () => {
     if (!reason.trim()) {
-      alert("Please provide an explanatory reason for the arbitration decision.");
+      toast.error("Please provide an explanatory reason for the arbitration decision.");
       return;
     }
     onConfirm(outcome, reason);
@@ -189,7 +190,7 @@ export function OpsDisputeRefundModal({
 
   const handleProceed = () => {
     if (!reason.trim()) {
-      alert("Please provide a reason for the refund authorization.");
+      toast.error("Please provide a reason for the refund authorization.");
       return;
     }
     onConfirm(reason);
@@ -295,7 +296,7 @@ export function OpsDisputeEscalateModal({
 
   const handleProceed = () => {
     if (!reason.trim()) {
-      alert("Please provide a reason for escalating this case.");
+      toast.error("Please provide a reason for escalating this case.");
       return;
     }
     onConfirm(reason);
@@ -398,7 +399,7 @@ export function OpsDisputeRequestInfoModal({
 
   const handleProceed = () => {
     if (!requestText.trim()) {
-      alert("Please state the specific evidence or clarification required.");
+      toast.error("Please state the specific evidence or clarification required.");
       return;
     }
     onConfirm(targetParty, requestText, deadline);
@@ -837,7 +838,7 @@ export function OpsDisciplinaryActionModal({
 
   const handleProceed = () => {
     if (!adminNotes.trim()) {
-      alert("Please provide detailed justification notes for this disciplinary sanction.");
+      toast.error("Please provide detailed justification notes for this disciplinary sanction.");
       return;
     }
     onConfirm(actionType, `${reasonCategory}: ${adminNotes}`);

@@ -76,6 +76,7 @@ export function TalentApplicationsListView({
             startDate: "Upcoming intake",
             schedule: "Monday - Saturday · 8:00 AM - 5:00 PM",
             declineReason:
+              app.decisionNote ||
               app.decisionReason ||
               (uiStatus === "accepted" ? undefined : "Places were filled on this apprenticeship intake."),
             fee: feeNgn,
@@ -269,6 +270,15 @@ export function TalentApplicationsListView({
                   <p className="font-sans text-[11px] text-neutral-400 text-center pt-2">
                     Master artisans usually respond within 2 days.
                   </p>
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleWithdraw(app.id)}
+                      className="text-xs font-semibold text-neutral-500 hover:text-red-600 underline cursor-pointer"
+                    >
+                      Withdraw application
+                    </button>
+                  </div>
                 </div>
               )}
 

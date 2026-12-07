@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import DashboardSidebar from "@/features/dashboard/components/DashboardSidebar";
 import DashboardHeader from "@/features/dashboard/components/DashboardHeader";
 import UserRoleSwitcherModal from "@/features/dashboard/components/UserRoleSwitcherModal";
+import { useAuth } from "@/lib/stores/auth-store";
 
 interface ArtisanDashboardLayoutProps {
   children: React.ReactNode;
@@ -12,8 +14,21 @@ interface ArtisanDashboardLayoutProps {
 export default function ArtisanDashboardLayout({
   children,
 }: ArtisanDashboardLayoutProps) {
+  const { user, isLoading } = useAuth();
+  const isAuthenticated = Boolean(user);
+  const router = useRouter();
   const [isRoleSwitcherOpen, setIsRoleSwitcherOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isLoading && !isAuthenticated) {
+      router.replace("/login");
+    }
+  }, [isAuthenticated, isLoading, router]);
+
+  if (isLoading || !isAuthenticated) {
+    return <div className="min-h-screen bg-[#FBFBFC] flex items-center justify-center text-xs text-neutral-400">Loading...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-[#FBFBFC] flex flex-row font-sans text-neutral-900">

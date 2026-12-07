@@ -553,33 +553,44 @@ function buildResolution(
 export function mapBackendCaseToAdminDispute(
   detail: BackendAdminCaseDetailResponse
 ): AdminDispute {
-  const evidenceSource = detail.evidenceFiles || detail.evidence || [];
-  const messages = (detail.messages || []).map(mapBackendMessage);
-  const timeline = (detail.timeline || []).map(mapBackendTimelineEvent);
+  const raw = detail as any;
+  const bookingRec = raw.bookingIdRecord || detail.booking;
+  const evidenceSource =
+    detail.evidenceFiles ||
+    detail.evidence ||
+    (Array.isArray(raw.mediaIds)
+      ? raw.mediaIds.map((id: string) => ({ id, url: `/api/v1/media/${id}/url`, name: "Evidence" }))
+      : []);
+  const messages = (detail.messages || raw.CaseMessage_caseId || []).map(mapBackendMessage);
+  const timeline = (detail.timeline || raw.CaseEvent_caseId || []).map(mapBackendTimelineEvent);
   const resolution = buildResolution(detail);
+  const customerParty = detail.customer || bookingRec?.customerIdRecord || raw.userIdRecord;
+  const workerParty = detail.worker || bookingRec?.artisanIdRecord;
+  const primaryPayment = detail.payment || bookingRec?.Payment_bookingId?.[0];
 
   return {
     id: detail.id,
     title: detail.title || detail.subject || detail.category || "Dispute case",
-    jobId: detail.job?.id || detail.booking?.id || "—",
-    jobTitle: detail.job?.title || detail.booking?.title || "",
+    jobId: detail.job?.id || bookingRec?.job?.id || bookingRec?.id || "—",
+    jobTitle: detail.job?.title || bookingRec?.job?.title || bookingRec?.title || "",
     transactionId:
       detail.transactionId ||
-      detail.payment?.transactionId ||
-      detail.payment?.reference ||
+      primaryPayment?.transactionId ||
+      primaryPayment?.reference ||
       "—",
     escrowAmount: koboToNaira(
       detail.escrowHeldKobo ??
         detail.escrowAmountKobo ??
-        detail.booking?.totalAmountKobo
+        bookingRec?.totalAmountKobo ??
+        bookingRec?.total
     ),
     openedDate: formatDate(detail.createdAt),
     priority: normalizeDisputePriority(detail.priority),
     status: normalizeDisputeStatus(detail.status),
     assignedAdmin: resolveAssignedAdmin(detail),
     assignedAdminId: resolveAssignedAdminId(detail),
-    customer: mapCasePartyToDisputeParty(detail.customer, "CUSTOMER"),
-    worker: mapCasePartyToDisputeParty(detail.worker, "WORKER"),
+    customer: mapCasePartyToDisputeParty(customerParty, "CUSTOMER"),
+    worker: mapCasePartyToDisputeParty(workerParty, "WORKER"),
     ...resolution,
     messages,
     evidenceFiles: evidenceSource.map(mapBackendEvidence),
@@ -590,22 +601,27 @@ export function mapBackendCaseToAdminDispute(
 export function mapBackendCaseToAdminDisputeSummary(
   item: BackendAdminCaseItem
 ): AdminDispute {
+  const raw = item as any;
+  const bookingRec = raw.bookingIdRecord || item.booking;
+  const customerParty = item.customer || bookingRec?.customerIdRecord || raw.userIdRecord;
+  const workerParty = item.worker || bookingRec?.artisanIdRecord;
+
   return {
     id: item.id,
     title: item.title || item.subject || item.category || "Dispute case",
-    jobId: item.job?.id || item.booking?.id || "—",
-    jobTitle: item.job?.title || item.booking?.title || "",
+    jobId: item.job?.id || bookingRec?.job?.id || bookingRec?.id || "—",
+    jobTitle: item.job?.title || bookingRec?.job?.title || bookingRec?.title || "",
     transactionId: item.transactionId || "—",
     escrowAmount: koboToNaira(
-      item.escrowHeldKobo ?? item.escrowAmountKobo ?? item.disputedEscrowKobo
+      item.escrowHeldKobo ?? item.escrowAmountKobo ?? item.disputedEscrowKobo ?? bookingRec?.total
     ),
     openedDate: formatDate(item.createdAt),
     priority: normalizeDisputePriority(item.priority),
     status: normalizeDisputeStatus(item.status),
     assignedAdmin: resolveAssignedAdmin(item),
     assignedAdminId: resolveAssignedAdminId(item),
-    customer: mapCasePartyToDisputeParty(item.customer, "CUSTOMER"),
-    worker: mapCasePartyToDisputeParty(item.worker, "WORKER"),
+    customer: mapCasePartyToDisputeParty(customerParty, "CUSTOMER"),
+    worker: mapCasePartyToDisputeParty(workerParty, "WORKER"),
     messages: [],
     evidenceFiles: [],
     timeline: [],

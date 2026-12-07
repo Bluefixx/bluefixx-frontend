@@ -61,16 +61,15 @@ export async function createOfferApi(
  * Accept opposite participant offer and reserve visit
  */
 export async function acceptOfferApi(offerId: string, idempotencyKey?: string): Promise<Booking> {
+  const key = idempotencyKey || crypto.randomUUID();
   return apiClient.post<Booking>(
     `/offers/${offerId}/accept`,
     {},
-    idempotencyKey
-      ? {
-          headers: {
-            "Idempotency-Key": idempotencyKey,
-          },
-        }
-      : undefined
+    {
+      headers: {
+        "Idempotency-Key": key,
+      },
+    }
   );
 }
 
@@ -126,9 +125,10 @@ export async function counterOfferApi(
   expectedVersion: number,
   idempotencyKey?: string
 ): Promise<NegotiationState> {
+  const key = idempotencyKey || crypto.randomUUID();
   return apiClient.post<NegotiationState>(
     `/quotes/${quoteId}/counter`,
     { price: priceKobo, expectedVersion },
-    idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : undefined
+    { headers: { "Idempotency-Key": key } }
   );
 }

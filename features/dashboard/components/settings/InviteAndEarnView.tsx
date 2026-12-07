@@ -8,6 +8,12 @@ interface InviteAndEarnViewProps {
   onBack: () => void;
 }
 
+interface ReferralStep {
+  key: string;
+  label: string;
+  completed: boolean;
+}
+
 interface ReferralRecord {
   id: string;
   friendName: string;
@@ -15,6 +21,8 @@ interface ReferralRecord {
   progressSummary: string;
   progressDetail: string;
   reward: string;
+  expiresAt?: string;
+  steps?: ReferralStep[];
   status: "Reward earned" | "In progress" | "Reward pending" | "Invited" | "Expired" | "Blocked";
   statusColor: string;
 }
@@ -27,10 +35,14 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
   const [pendingKobo, setPendingKobo] = useState(0);
   const [invitedCount, setInvitedCount] = useState(0);
   const [activatedCount, setActivatedCount] = useState(0);
+  const [maxReferrals, setMaxReferrals] = useState<number>(0);
+  const [campaignName, setCampaignName] = useState<string | null>(null);
+  const [campaignEndsAt, setCampaignEndsAt] = useState<string | null>(null);
   const [rewardAmountNaira, setRewardAmountNaira] = useState(2000);
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isClaiming, setIsClaiming] = useState(false);
+  const [claimCodeInput, setClaimCodeInput] = useState("");
 
   async function loadReferralData() {
     setIsLoading(true);
@@ -46,7 +58,7 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
           data.inviteUrl ||
           data.referralLink ||
           (code && typeof window !== "undefined"
-            ? `${window.location.origin}/invite/${code}`
+            ? `${window.location.origin}/signup?referralCode=${encodeURIComponent(code)}`
             : "");
         setReferralUrl(url);
 
@@ -60,6 +72,11 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
 
         const rawQualified = data.totals?.qualified ?? 0;
         setActivatedCount(rawQualified);
+
+        const rawMax = (data as any).totals?.maxReferrals ?? (data as any).campaign?.maxReferralsPerUser ?? 0;
+        setMaxReferrals(Number(rawMax) || 0);
+        setCampaignName((data as any).campaign?.name ?? null);
+        setCampaignEndsAt((data as any).campaign?.endsAt ?? null);
 
         setPendingKobo(data.pendingRewardKobo || 0);
 
@@ -77,31 +94,50 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
         if (Array.isArray(historyData) && historyData.length > 0) {
           const mapped: ReferralRecord[] = historyData.map((h: any, idx: number) => {
             const rawStatus = (h.status || "IN_PROGRESS").toUpperCase();
-            const isEarned = rawStatus === "CLAIMED" || rawStatus === "COMPLETED" || rawStatus === "REWARD EARNED";
-            const isPending = rawStatus === "PENDING" || rawStatus === "QUALIFIED";
+            const isEarned = rawStatus === "AWARDED" || rawStatus === "CLAIMED" || rawStatus === "COMPLETED";
+            const isPending = rawStatus === "QUALIFIED" || rawStatus === "PENDING";
+            const isBlocked = rawStatus === "BLOCKED" || rawStatus === "EXPIRED";
             const referee = h.refereeName || h.name || h.friendName || `Invited Friend #${idx + 1}`;
             const dateStr = h.createdAt
               ? `Joined ${new Date(h.createdAt).toLocaleDateString("en-NG", { month: "short", day: "numeric" })}`
               : "Recent";
-            const rewardVal = h.rewardKobo ?? h.reward ?? 200000;
+            const rewardVal = h.rewardKobo ?? h.reward ?? rewardAmountNaira * 100;
             const rewardNum = typeof rewardVal === "string" ? parseInt(rewardVal, 10) : rewardVal;
 
             return {
               id: h.id || `ref-${idx}`,
               friendName: referee,
               joinedDate: dateStr,
-              progressSummary: isEarned ? "Reward claimed" : isPending ? "Ready to claim" : "In progress",
+              progressSummary: isEarned
+                ? "Reward awarded"
+                : isPending
+                ? "Qualifying booking completed"
+                : isBlocked
+                ? "Not qualified"
+                : "In progress",
               progressDetail: isEarned
                 ? "Referral completed and paid into your wallet."
                 : isPending
-                ? "Qualifying booking completed."
+                ? "Qualifying booking completed; reward processing."
+                : isBlocked
+                ? "This referral did not meet qualification rules."
                 : "Invite joined. Unlocks when they complete their first booking.",
               reward: `₦${(rewardNum / 100).toLocaleString()}`,
-              status: isEarned ? "Reward earned" : isPending ? "Reward pending" : "In progress",
+              expiresAt: h.expiresAt,
+              steps: Array.isArray(h.steps) ? h.steps : undefined,
+              status: isEarned
+                ? "Reward earned"
+                : isPending
+                ? "Reward pending"
+                : isBlocked
+                ? "Blocked"
+                : "In progress",
               statusColor: isEarned
                 ? "bg-emerald-50 text-emerald-700"
                 : isPending
                 ? "bg-amber-50 text-amber-700"
+                : isBlocked
+                ? "bg-red-50 text-red-700"
                 : "bg-blue-50 text-blue-700",
             };
           });
@@ -125,16 +161,20 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
                 : "Friend joined. Reward unlocks upon their first completed job.",
             reward: `₦${((h.rewardKobo || 200000) / 100).toLocaleString()}`,
             status:
-              h.status === "CLAIMED"
+              h.status === "AWARDED" || h.status === "CLAIMED"
                 ? "Reward earned"
-                : h.status === "COMPLETED"
+                : h.status === "QUALIFIED" || h.status === "COMPLETED"
                 ? "Reward pending"
+                : h.status === "BLOCKED" || h.status === "EXPIRED"
+                ? "Blocked"
                 : "In progress",
             statusColor:
-              h.status === "CLAIMED"
+              h.status === "AWARDED" || h.status === "CLAIMED"
                 ? "bg-emerald-50 text-emerald-700"
-                : h.status === "COMPLETED"
+                : h.status === "QUALIFIED" || h.status === "COMPLETED"
                 ? "bg-amber-50 text-amber-700"
+                : h.status === "BLOCKED" || h.status === "EXPIRED"
+                ? "bg-red-50 text-red-700"
                 : "bg-blue-50 text-blue-700",
           }));
           setReferrals(mapped);
@@ -172,7 +212,7 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
     if (navigator.share) {
       navigator.share({
         title: "Join me on BlueFixx",
-        text: `Use my invite code ${referralCode} to get ₦2,000 off your first artisan repair on Bluefixx!`,
+        text: `Use my invite code ${referralCode} to get ₦${rewardAmountNaira.toLocaleString()} off your first artisan repair on Bluefixx!`,
         url: referralUrl,
       }).catch(() => {});
     } else {
@@ -180,14 +220,21 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
     }
   };
 
-  const handleClaim = async () => {
+  const handleClaim = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const codeToClaim = claimCodeInput.trim().toUpperCase();
+    if (!codeToClaim) {
+      toast.error("Please enter a friend's referral code.");
+      return;
+    }
     setIsClaiming(true);
     try {
-      const res = await claimReferralRewardApi();
-      toast.success(res.message || "Referral reward claimed into your wallet!");
+      const res = await claimReferralRewardApi({ code: codeToClaim });
+      toast.success(res.message || "Referral code applied!");
+      setClaimCodeInput("");
       await loadReferralData();
-    } catch {
-      toast.error("Failed to claim referral reward. Please try again.");
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to apply referral code.");
     } finally {
       setIsClaiming(false);
     }
@@ -228,11 +275,21 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
         {/* Navy Referral Card */}
         <div className="lg:col-span-7 bg-[#001B40] text-white rounded-3xl p-6 sm:p-7 flex flex-col justify-between shadow-xs space-y-5">
           <div className="space-y-1">
-            <span className="text-xs text-blue-200/80 uppercase font-bold tracking-wider">
-              Refer a friend
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-blue-200/80 uppercase font-bold tracking-wider">
+                {campaignName || "Refer a friend"}
+              </span>
+              {campaignEndsAt && (() => {
+                const daysLeft = Math.ceil((new Date(campaignEndsAt).getTime() - Date.now()) / 86400000);
+                return (
+                  <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-[11px] font-bold text-white">
+                    {daysLeft > 0 ? `Ends in ${daysLeft} day${daysLeft === 1 ? "" : "s"}` : "Campaign ended"}
+                  </span>
+                );
+              })()}
+            </div>
             <h2 className="font-heading font-extrabold text-xl sm:text-2xl text-white tracking-tight">
-              Give ₦2,000, get ₦2,000 when they book
+              Give ₦{rewardAmountNaira.toLocaleString()}, get ₦{rewardAmountNaira.toLocaleString()} when they book
             </h2>
           </div>
 
@@ -293,16 +350,6 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
             </span>
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs text-neutral-400 font-medium">Pending</span>
-              {pendingKobo > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClaim}
-                  disabled={isClaiming}
-                  className="text-[10px] font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-2 py-0.5 rounded cursor-pointer transition-colors disabled:opacity-50"
-                >
-                  {isClaiming ? "..." : "Claim"}
-                </button>
-              )}
             </div>
           </div>
 
@@ -331,20 +378,30 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
               Referral progress
             </h3>
             <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-              ₦2,000 per qualifying referral
+              ₦{rewardAmountNaira.toLocaleString()} per qualifying referral
             </span>
           </div>
 
           {/* Progress Bar */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-              <span>3/7 Activated</span>
-              <span>43%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-neutral-100 overflow-hidden">
-              <div className="h-full bg-[#001B40] rounded-full w-[43%]" />
-            </div>
-          </div>
+          {(() => {
+            const denom = maxReferrals > 0 ? maxReferrals : invitedCount;
+            const pct = denom > 0 ? Math.min(100, Math.round((activatedCount / denom) * 100)) : 0;
+            return (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
+                  <span>
+                    {maxReferrals > 0
+                      ? `${activatedCount}/${maxReferrals} referrals used`
+                      : `${activatedCount}/${invitedCount} Activated`}
+                  </span>
+                  <span>{pct}%</span>
+                </div>
+                <div className="w-full h-2.5 rounded-full bg-neutral-100 overflow-hidden">
+                  <div className="h-full bg-[#001B40] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Stepper info */}
           <div className="pt-2 text-xs text-neutral-600 space-y-1">
@@ -362,32 +419,37 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
           </div>
         </div>
 
-        {/* Double Referral Week Card */}
-        <div className="lg:col-span-5 bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs flex flex-col justify-between space-y-4">
+        {/* Claim a Friend's Referral Code Card */}
+        <form
+          onSubmit={handleClaim}
+          className="lg:col-span-5 bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-xs flex flex-col justify-between space-y-4"
+        >
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading font-bold text-sm text-[#001B40]">
-                Double Referral Week
-              </h3>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200/60">
-                5 days left
-              </span>
-            </div>
+            <h3 className="font-heading font-bold text-sm text-[#001B40]">
+              Have a referral code?
+            </h3>
             <p className="text-xs text-neutral-500 leading-relaxed">
-              Refer 3 friends who book before 31 August and earn an extra <strong>₦5,000</strong>.
+              Enter a friend&apos;s invite code before your first booking to link your account to their referral reward.
             </p>
           </div>
 
-          <div className="space-y-2 pt-2">
-            <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-              <span>1/3 friends booked</span>
-              <span>33%</span>
-            </div>
-            <div className="w-full h-2.5 rounded-full bg-neutral-100 overflow-hidden">
-              <div className="h-full bg-amber-500 rounded-full w-[33%]" />
-            </div>
+          <div className="space-y-2.5 pt-2">
+            <input
+              type="text"
+              value={claimCodeInput}
+              onChange={(e) => setClaimCodeInput(e.target.value.toUpperCase())}
+              placeholder="Enter invite code (e.g. BFX-1234)"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-200 text-xs sm:text-sm font-mono uppercase text-[#001B40] focus:outline-hidden focus:border-[#001B40]"
+            />
+            <button
+              type="submit"
+              disabled={isClaiming || !claimCodeInput.trim()}
+              className="w-full py-2.5 bg-[#001B40] hover:bg-[#074292] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors cursor-pointer"
+            >
+              {isClaiming ? "Applying..." : "Apply Referral Code"}
+            </button>
           </div>
-        </div>
+        </form>
       </div>
 
       {/* Bottom Section: Referrals Table */}
@@ -466,9 +528,26 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
                       <span className="font-semibold text-neutral-800 block">
                         {row.progressSummary}
                       </span>
-                      <span className="text-[11px] text-neutral-400 line-clamp-1">
-                        {row.progressDetail}
-                      </span>
+                      {row.steps && row.steps.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {row.steps.map((st) => (
+                            <span
+                              key={st.key}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                st.completed
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-neutral-100 text-neutral-500"
+                              }`}
+                            >
+                              {st.completed ? "✓" : "○"} {st.label}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-neutral-400 line-clamp-1">
+                          {row.progressDetail}
+                        </span>
+                      )}
                     </td>
 
                     <td className="py-4 px-4 text-right whitespace-nowrap">
@@ -478,9 +557,31 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
                     </td>
 
                     <td className="py-4 pl-4 text-right whitespace-nowrap">
-                      <span className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${row.statusColor}`}>
-                        {row.status}
-                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <span className={`inline-block px-2.5 py-1 rounded-full text-[11px] font-bold ${row.statusColor}`}>
+                          {row.status}
+                        </span>
+                        {row.status === "In progress" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const deadline = row.expiresAt
+                                ? new Date(row.expiresAt).toLocaleDateString("en-NG", { dateStyle: "medium" })
+                                : "soon";
+                              const msg = `Hey ${row.friendName}, finish your first BlueFixx booking before ${deadline} to unlock your ₦${rewardAmountNaira.toLocaleString()} reward! ${referralUrl}`;
+                              if (navigator.share) {
+                                navigator.share({ title: "BlueFixx Referral Reminder", text: msg }).catch(() => {});
+                              } else if (navigator.clipboard) {
+                                navigator.clipboard.writeText(msg);
+                                toast.success(`Reminder copied for ${row.friendName}!`);
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-full border border-neutral-200 hover:bg-neutral-100 text-[11px] font-semibold text-[#001B40] cursor-pointer"
+                          >
+                            Remind
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))

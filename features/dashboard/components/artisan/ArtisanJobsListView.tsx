@@ -94,21 +94,28 @@ function mapRequestToJobDetail(
   item: ArtisanRequestsResponse["items"][number]
 ): JobDetailData {
   const createdLabel = formatShortDate(item.createdAt);
-  const budgetLabel = item.budget ? formatNaira(item.budget, true) : "Quote requested";
-  const locationLabel = item.area || "Nearby";
+  const serviceName = item.service?.name || item.serviceName || "Service";
+  const budgetLabel = item.budget
+    ? formatNaira(item.budget, true)
+    : item.budgetMinimum && item.budgetMaximum
+    ? `${formatNaira(item.budgetMinimum, true)} – ${formatNaira(item.budgetMaximum, true)}`
+    : item.budgetMinimum
+    ? formatNaira(item.budgetMinimum, true)
+    : "Quote requested";
+  const locationLabel = item.address || item.area || "Nearby";
   const isEmergency = item.status?.toUpperCase() === "EMERGENCY";
 
   return {
     id: item.jobId || item.id,
     code: `BFX-${(item.jobId || item.id).slice(0, 6).toUpperCase()}`,
     title: item.title,
-    category: item.serviceName || "Service",
-    subCategory: item.serviceName || "Request",
+    category: serviceName,
+    subCategory: serviceName,
     postedTime: `Posted ${createdLabel}`,
     isUrgent: isEmergency,
     status: isEmergency ? "Emergency" : item.status || "Pending",
-    description: `${item.serviceName || "Service"} request from ${item.customer?.displayName || "Customer"}.`,
-    service: item.serviceName || item.title,
+    description: `${serviceName} request from ${item.customer?.displayName || "Customer"}.`,
+    service: serviceName || item.title,
     date: createdLabel,
     time: "Flexible",
     budget: budgetLabel,

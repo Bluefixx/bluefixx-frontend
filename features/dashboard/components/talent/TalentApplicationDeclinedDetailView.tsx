@@ -68,7 +68,7 @@ export function TalentApplicationDeclinedDetailView({
               Your application was declined
             </h2>
             <p className="font-sans text-xs sm:text-sm text-neutral-500 max-w-lg mx-auto leading-relaxed">
-              <span className="font-semibold text-neutral-700">{artisanName}</span> could not offer you a place this time. All 3 places on <span className="font-semibold text-neutral-700">{programmeTitle}</span> have been filled.
+              <span className="font-semibold text-neutral-700">{artisanName}</span> could not offer you a place this time for <span className="font-semibold text-neutral-700">{programmeTitle}</span>.
             </p>
           </div>
 
@@ -102,7 +102,7 @@ export function TalentApplicationDeclinedDetailView({
               💡
             </div>
             <p className="font-sans text-xs text-amber-900 leading-relaxed">
-              Apprenticeship admissions are competitive and based on workshop space. Other master artisans in Enugu are currently reviewing new applications.
+              Apprenticeship admissions are competitive and based on workshop space. Other master artisans are currently reviewing new applications.
             </p>
           </div>
         </div>

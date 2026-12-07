@@ -221,8 +221,8 @@ export function TalentEditProfileView({
           <input
             type="tel"
             value={formData.phone}
-            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-            className="w-full p-3.5 rounded-2xl bg-neutral-50/50 border border-neutral-200 text-xs sm:text-sm text-neutral-800 focus:border-[#001B40] focus:outline-hidden transition-colors"
+            readOnly
+            className="w-full p-3.5 rounded-2xl bg-neutral-100 border border-neutral-200 text-xs sm:text-sm text-neutral-500 cursor-not-allowed"
           />
         </div>
 
@@ -234,8 +234,8 @@ export function TalentEditProfileView({
           <input
             type="email"
             value={formData.email}
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-            className="w-full p-3.5 rounded-2xl bg-neutral-50/50 border border-neutral-200 text-xs sm:text-sm text-neutral-800 focus:border-[#001B40] focus:outline-hidden transition-colors"
+            readOnly
+            className="w-full p-3.5 rounded-2xl bg-neutral-100 border border-neutral-200 text-xs sm:text-sm text-neutral-500 cursor-not-allowed"
           />
         </div>
 

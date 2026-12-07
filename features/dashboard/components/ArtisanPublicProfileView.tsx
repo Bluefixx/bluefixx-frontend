@@ -34,84 +34,23 @@ interface ReviewItem {
   imageUrl?: string;
 }
 
-const DEFAULT_PORTFOLIO_ITEMS: PortfolioItem[] = [
-  {
-    id: "p-1",
-    url: "/images/workers.png",
-    title: "Kitchen sink re-pipe, GRA",
-    location: "GRA, Enugu",
-    description:
-      "Complete replacement of corroded galvanized plumbing lines with high-gauge PPR pipes and clean under-counter wall sealing.",
-  },
-  {
-    id: "p-2",
-    url: "/images/hero-mobile.jpg",
-    title: "Bathroom rebuild, Trans-Ekulu",
-    location: "Trans-Ekulu, Enugu",
-    description:
-      "Full concealed piping run for hot and cold pressure lines, wall-hung sanitary ware installation, and hydrostatic pressure testing.",
-  },
-  {
-    id: "p-3",
-    url: "/images/customers.png",
-    title: "Pressure pump install, New Haven",
-    location: "New Haven, Enugu",
-    description:
-      "Dual pressure pump bypass setup with automatic flow sensors and vibration-dampened brass fittings.",
-  },
-];
-
-const DEFAULT_REVIEWS_LIST: ReviewItem[] = [
-  {
-    id: "r-1",
-    author: "Tunde A.",
-    initials: "T",
-    date: "12 Jul 2026",
-    rating: 5.0,
-    comment:
-      "Emeka arrived within the hour, found the leak behind the wall and fixed it cleanly. He showed me the old fitting before replacing it. Very transparent with pricing.",
-    tags: ["On time", "Neat work", "Fair price"],
-    imageUrl: "/images/workers.png",
-  },
-  {
-    id: "r-2",
-    author: "Okeke O.",
-    initials: "O",
-    date: "01 Jul 2026",
-    rating: 5.0,
-    comment:
-      "Emeka arrived within the hour, found the leak behind the wall and fixed it cleanly. He showed me the old fitting before replacing it. Very transparent with pricing.",
-    tags: ["On time", "Neat work", "Fair price"],
-    imageUrl: "/images/workers.png",
-  },
-];
-
-const DEFAULT_ARTISAN = {
-  name: "Emeka Okafor",
-  trade: "Plumbing",
-  experienceYears: 11,
-  location: "Independence Layout, Enugu",
-  rating: 4.9,
-  jobsDone: 318,
-  replyTime: "8m",
-  trustScore: 92,
-  avatarUrl: "/images/david.jpg",
-  bio: "Licensed plumber with 11 years across residential and estate maintenance. I handle burst pipes, pressure pumps, water heaters and full bathroom re-piping. I supply original PPR fittings and give a written warranty on every job.",
-  highlights: [
-    "318 jobs completed through Bluefixx",
-    "Available today",
-    "Written warranty offered on all work",
-  ],
-  servicesList: [
-    { name: "Leak & burst pipe repair", price: "₦12,000 – ₦35,000" },
-    { name: "Water heater installation", price: "₦25,000 – ₦60,000" },
-    { name: "Full bathroom re-piping", price: "₦80,000 – ₦250,000" },
-    { name: "Pressure pump servicing", price: "₦15,000 – ₦45,000" },
-  ],
+const EMPTY_ARTISAN = {
+  name: "Verified Artisan",
+  trade: "Trade Specialist",
+  experienceYears: 0,
+  location: "Nigeria",
+  rating: 0,
+  jobsDone: 0,
+  replyTime: "—",
+  trustScore: 0,
+  avatarUrl: "/images/workers.png",
+  bio: "",
+  highlights: [] as string[],
+  servicesList: [] as Array<{ name: string; price: string }>,
 };
 
 export default function ArtisanPublicProfileView({
-  artisanId = "emeka-okafor",
+  artisanId = "",
   onBack,
   onContinue,
 }: ArtisanPublicProfileViewProps) {
@@ -142,25 +81,27 @@ export default function ArtisanPublicProfileView({
   }, [artisanId]);
 
   const artisan = useMemo(() => {
-    if (!artisanData) return DEFAULT_ARTISAN;
+    if (!artisanData) return EMPTY_ARTISAN;
     return {
-      name: artisanData.businessName || artisanData.fullName || DEFAULT_ARTISAN.name,
-      trade: artisanData.services?.[0]?.name || DEFAULT_ARTISAN.trade,
-      experienceYears: DEFAULT_ARTISAN.experienceYears,
-      location: artisanData.area || DEFAULT_ARTISAN.location,
-      rating: artisanData.rating || DEFAULT_ARTISAN.rating,
-      jobsDone: artisanData.completedJobs ?? DEFAULT_ARTISAN.jobsDone,
-      replyTime: DEFAULT_ARTISAN.replyTime,
-      trustScore: DEFAULT_ARTISAN.trustScore,
-      avatarUrl: artisanData.photoUrl || DEFAULT_ARTISAN.avatarUrl,
-      bio: artisanData.bio || DEFAULT_ARTISAN.bio,
-      highlights: DEFAULT_ARTISAN.highlights,
+      name: artisanData.businessName || artisanData.fullName || EMPTY_ARTISAN.name,
+      trade: artisanData.services?.[0]?.name || EMPTY_ARTISAN.trade,
+      experienceYears: (artisanData as any).yearsExperience ?? EMPTY_ARTISAN.experienceYears,
+      location: artisanData.area || EMPTY_ARTISAN.location,
+      rating: artisanData.rating ?? 0,
+      jobsDone: artisanData.completedJobs ?? 0,
+      replyTime: EMPTY_ARTISAN.replyTime,
+      trustScore: (artisanData as any).trustScore ?? EMPTY_ARTISAN.trustScore,
+      avatarUrl: artisanData.photoUrl || EMPTY_ARTISAN.avatarUrl,
+      bio: artisanData.bio || "",
+      highlights: artisanData.completedJobs
+        ? [`${artisanData.completedJobs} jobs completed through Bluefixx`]
+        : [],
       servicesList: artisanData.services?.length
         ? artisanData.services.map((s) => ({
             name: s.name,
             price: s.indicativePrice || "Price on request",
           }))
-        : DEFAULT_ARTISAN.servicesList,
+        : [],
     };
   }, [artisanData]);
 
@@ -168,13 +109,13 @@ export default function ArtisanPublicProfileView({
     if (artisanData?.portfolio && artisanData.portfolio.length > 0) {
       return artisanData.portfolio.map((p, idx) => ({
         id: p.id || `port-${idx}`,
-        url: p.mediaUrl || DEFAULT_PORTFOLIO_ITEMS[idx % DEFAULT_PORTFOLIO_ITEMS.length].url,
+        url: p.mediaUrl || "/images/workers.png",
         title: p.title || "Completed project",
-        location: artisanData.area || "Enugu",
+        location: artisanData.area || "Nigeria",
         description: "Verified completed work through Bluefixx.",
       }));
     }
-    return DEFAULT_PORTFOLIO_ITEMS;
+    return [];
   }, [artisanData]);
 
   const reviewsList: ReviewItem[] = useMemo(() => {
@@ -185,12 +126,12 @@ export default function ArtisanPublicProfileView({
         initials: (r.customerName || "C").charAt(0).toUpperCase(),
         date: r.createdAt ? new Date(r.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "Recent",
         rating: r.stars || 5.0,
-        comment: r.comment || "Great work and very professional service.",
+        comment: r.comment || "",
         tags: ["Verified booking"],
         imageUrl: undefined,
       }));
     }
-    return DEFAULT_REVIEWS_LIST;
+    return [];
   }, [artisanData]);
 
   // Keyboard navigation for lightbox

@@ -117,7 +117,7 @@ export default function BrowseServicesView() {
   }, [filteredServices, apiCategories]);
 
   const handleSelectService = (service: ServiceItem) => {
-    router.push(`/dashboard/post-job?serviceId=${service.id}`);
+    router.push(`/post-job?serviceId=${service.id}`);
   };
 
   return (

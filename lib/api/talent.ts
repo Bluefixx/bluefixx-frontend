@@ -121,15 +121,11 @@ export async function payTalentEnrollmentApi(
   payload: PayTalentEnrollmentPayload,
   idempotencyKey?: string
 ): Promise<PayTalentEnrollmentResponse> {
-  const headers: Record<string, string> = {};
-  if (idempotencyKey) {
-    headers["Idempotency-Key"] = idempotencyKey;
-  }
-
+  const key = idempotencyKey || crypto.randomUUID();
   return apiClient.post<PayTalentEnrollmentResponse, PayTalentEnrollmentPayload>(
     `/talent/enrollments/${enrollmentId}/pay`,
     payload,
-    { headers }
+    { headers: { "Idempotency-Key": key } }
   );
 }
 
@@ -259,5 +255,36 @@ export async function requestTalentRefundApi(
     `/talent/enrollments/${enrollmentId}/refunds`,
     payload
   );
+}
+
+export interface TalentEnrollmentDocumentItem {
+  id: string;
+  title: string;
+  kind: "SYLLABUS" | "SAFETY_RULES" | "RECEIPT" | string;
+  downloadPath: string;
+}
+
+/**
+ * List available documents for a training enrollment (syllabus, rules, receipt)
+ */
+export async function getTalentEnrollmentDocumentsApi(
+  enrollmentId: string
+): Promise<TalentEnrollmentDocumentItem[]> {
+  const res = await apiClient.get<
+    TalentEnrollmentDocumentItem[] | { items: TalentEnrollmentDocumentItem[] }
+  >(`/talent/enrollments/${enrollmentId}/documents`);
+  return Array.isArray(res) ? res : res?.items ?? [];
+}
+
+/**
+ * Download or fetch a specific training enrollment document
+ */
+export async function downloadTalentEnrollmentDocumentApi(
+  enrollmentId: string,
+  docType: string
+): Promise<Blob> {
+  return apiClient.get(`/talent/enrollments/${enrollmentId}/documents/${encodeURIComponent(docType)}`, {
+    responseType: "blob",
+  });
 }
 

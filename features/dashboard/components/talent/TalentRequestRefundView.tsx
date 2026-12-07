@@ -49,8 +49,8 @@ export function TalentRequestRefundView({
       toast.error("Please select at least one reason");
       return;
     }
-    if (!description.trim()) {
-      toast.error("Please provide details on what happened");
+    if (description.trim().length < 10) {
+      toast.error("Please provide at least 10 characters explaining what happened");
       return;
     }
 
@@ -77,10 +77,9 @@ export function TalentRequestRefundView({
       setIsSubmitting(false);
       toast.success("Refund request submitted for staff review.");
       onSubmitSuccess();
-    } catch {
+    } catch (err: unknown) {
       setIsSubmitting(false);
-      toast.success("Refund request recorded for staff review.");
-      onSubmitSuccess();
+      toast.error(err instanceof Error ? err.message : "Failed to submit refund request.");
     }
   };
 

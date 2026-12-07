@@ -9,6 +9,8 @@ import {
   updateAdminAccountStatusApi,
   mapBackendAccountToAdminUser,
   GetAdminAccountsQueryParams,
+  impersonateAdminAccountApi,
+  revokeAdminImpersonationApi,
 } from "@/lib/api/admin-users";
 import { getAdminVerificationStatsApi } from "@/lib/api/admin-verification";
 import { OpsSuspendModal } from "./OpsSuspendModal";
@@ -71,6 +73,7 @@ export function OpsUsersView() {
 
   // Impersonation state
   const [impersonatedUser, setImpersonatedUser] = useState<AdminUser | null>(null);
+  const [impersonationSessionId, setImpersonationSessionId] = useState<string | null>(null);
 
   // Admin Security PIN state for critical actions
   const [pendingPinAction, setPendingPinAction] = useState<{
@@ -140,11 +143,11 @@ export function OpsUsersView() {
 
       // Map status
       if (currentTab === "suspended") {
-        params.status = "suspended";
+        params.status = "disabled";
       } else if (filterAccount === "ACTIVE") {
         params.status = "active";
       } else if (filterAccount === "SUSPENDED") {
-        params.status = "suspended";
+        params.status = "disabled";
       }
 
       // Map location
@@ -366,11 +369,17 @@ export function OpsUsersView() {
     setSelectedUserIds([]);
   };
 
-  const handleStartImpersonation = (u: AdminUser) => {
-    setImpersonatedUser(u);
-    setActiveMenuUserId(null);
-    setInspectUser(null);
-    toast.success(`Started read-only support session as ${u.fullName} (${u.role}).`);
+  const handleStartImpersonation = async (u: AdminUser) => {
+    try {
+      const res = (await impersonateAdminAccountApi(u.id, "Support audit review")) as any;
+      setImpersonatedUser(u);
+      if (res?.sessionId) setImpersonationSessionId(res.sessionId);
+      setActiveMenuUserId(null);
+      setInspectUser(null);
+      toast.success(`Started read-only support session as ${u.fullName} (${u.role}).`);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to start impersonation session.");
+    }
   };
 
   const handleStartImpersonationWithPin = (u: AdminUser) => {
@@ -408,7 +417,15 @@ export function OpsUsersView() {
       {/* Impersonation Banner if active */}
       <OpsImpersonationBanner
         user={impersonatedUser}
-        onExit={() => {
+        onExit={async () => {
+          if (impersonationSessionId) {
+            try {
+              await revokeAdminImpersonationApi(impersonationSessionId);
+            } catch {
+              // Best-effort revoke
+            }
+          }
+          setImpersonationSessionId(null);
           setImpersonatedUser(null);
           toast("Exited impersonation mode.");
         }}

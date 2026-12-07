@@ -171,7 +171,7 @@ export function ArtisanWithdrawFlowView({
     banks.find((b) => b.code === newBankCode)?.name || newBankCode;
 
   const numAmount = parseInt(withdrawAmount.replace(/\D/g, ""), 10) || 0;
-  const transferFee = 50;
+  const transferFee = 0;
   const totalDeducted = numAmount > 0 ? numAmount + transferFee : 0;
   const balanceAfter = Math.max(0, liveBalance - totalDeducted);
 
@@ -343,7 +343,7 @@ export function ArtisanWithdrawFlowView({
                   />
                 </div>
                 <p className="text-[11px] text-neutral-400">
-                  Minimum ₦500 · ₦50 transfer fee applies
+                  Minimum ₦500 · ₦0 platform withdrawal fee
                 </p>
 
                 {/* Amount shortcut chips */}

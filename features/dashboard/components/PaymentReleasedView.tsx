@@ -21,14 +21,14 @@ export default function PaymentReleasedView({
   onBack,
   onLeaveReview,
   onFileWarrantyClaim,
-  jobId = "BFX-20481",
-  jobTitle = "Bathroom Plumbing Repair",
-  artisanName = "Emeka Okafor",
-  totalAmount = "₦120,000",
-  serviceFee = "-₦8,400",
-  artisanEarnings = "₦111,600",
-  transactionId = "TXN-634891",
-  releaseDate = "Today · 9:39",
+  jobId = "",
+  jobTitle = "Service Booking",
+  artisanName = "Assigned Artisan",
+  totalAmount = "₦0",
+  serviceFee = "₦0",
+  artisanEarnings = "₦0",
+  transactionId = "—",
+  releaseDate = "Just now",
 }: PaymentReleasedViewProps) {
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-12 animate-in fade-in duration-200">
@@ -110,7 +110,7 @@ export default function PaymentReleasedView({
             <span className="font-semibold text-neutral-900">{totalAmount}</span>
           </div>
           <div className="flex items-center justify-between text-neutral-500">
-            <span>Service fee (7%, paid by artisan)</span>
+            <span>Platform service fee</span>
             <span className="font-medium text-neutral-600">{serviceFee}</span>
           </div>
           <div className="flex items-center justify-between text-neutral-600">

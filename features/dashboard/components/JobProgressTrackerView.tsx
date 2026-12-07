@@ -1199,10 +1199,22 @@ export default function JobProgressTrackerView({
                 type="button"
                 onClick={() => {
                   setIsSafetyModalOpen(false);
-                  if (navigator.clipboard) {
-                    navigator.clipboard.writeText("https://maps.google.com/?q=14+Ogui+Road+Independence+Layout+Enugu");
+                  if (typeof navigator === "undefined" || !navigator.geolocation) {
+                    toast.error("Geolocation is not supported in this browser.");
+                    return;
                   }
-                  toast.success("Location link copied to clipboard!");
+                  navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                      const link = `https://maps.google.com/?q=${pos.coords.latitude},${pos.coords.longitude}`;
+                      if (navigator.clipboard) {
+                        navigator.clipboard.writeText(link);
+                      }
+                      toast.success("Live GPS location link copied to clipboard!");
+                    },
+                    () => {
+                      toast.error("Please allow location access to share your GPS.");
+                    }
+                  );
                 }}
                 className="w-full p-3.5 rounded-2xl border border-neutral-200 bg-white hover:bg-neutral-50 flex items-center gap-3.5 transition-colors cursor-pointer text-left"
               >
@@ -1217,7 +1229,7 @@ export default function JobProgressTrackerView({
                     Share location
                   </span>
                   <span className="text-[11px] text-neutral-400">
-                    14 Ogui Road, Independence Layout
+                    Share your live GPS coordinates
                   </span>
                 </div>
               </button>

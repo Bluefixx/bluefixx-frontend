@@ -14,6 +14,7 @@ import {
   revokeAdminAccountSessionsApi,
   getAdminArtisanIdentityApi,
 } from "@/lib/api/admin-users";
+import { getMediaUrlApi } from "@/lib/api/media";
 
 interface OpsUserProfileDrawerProps {
   user: AdminUser | null;
@@ -695,14 +696,28 @@ export function OpsUserProfileDrawer({
                         </div>
                       </div>
 
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-1.5 rounded-xl border border-neutral-200 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const mediaIdMatch = doc.url?.match(/\/media\/([^/]+)\/url/);
+                          if (mediaIdMatch?.[1]) {
+                            try {
+                              const res = await getMediaUrlApi(mediaIdMatch[1]);
+                              if (res?.url) window.open(res.url, "_blank", "noopener,noreferrer");
+                              else toast.error("Document URL unavailable.");
+                            } catch {
+                              toast.error("Failed to load signed document URL.");
+                            }
+                          } else if (doc.url && doc.url.startsWith("http")) {
+                            window.open(doc.url, "_blank", "noopener,noreferrer");
+                          } else {
+                            toast.error("Document URL unavailable.");
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl border border-neutral-200 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
                       >
                         Preview
-                      </a>
+                      </button>
                     </div>
                   ));
                 })()}

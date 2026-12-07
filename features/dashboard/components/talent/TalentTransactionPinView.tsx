@@ -16,6 +16,8 @@ export function TalentTransactionPinView({
   const [step, setStep] = useState<"create" | "confirm" | "success">("create");
   const [firstPin, setFirstPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
+  const [existingPin, setExistingPin] = useState("");
+  const [needsCurrentPin, setNeedsCurrentPin] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleCreateContinue = () => {
@@ -37,16 +39,27 @@ export function TalentTransactionPinView({
       return;
     }
 
+    if (needsCurrentPin && existingPin.length < 4) {
+      toast.error("Please enter your current 4-digit PIN");
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const res = await setTransactionPinApi({ pin: firstPin });
-      toast.success(res?.message || "Transaction PIN created successfully!");
+      const res = await setTransactionPinApi({
+        pin: firstPin,
+        ...(needsCurrentPin ? { currentPin: existingPin } : {}),
+      });
+      toast.success(res?.message || "Transaction PIN saved successfully!");
       setStep("success");
     } catch (err: unknown) {
       const message =
         err instanceof Error
           ? err.message
           : "Could not save your PIN. Please try again.";
+      if (message.toLowerCase().includes("current pin")) {
+        setNeedsCurrentPin(true);
+      }
       toast.error(message);
     } finally {
       setIsSubmitting(false);
@@ -182,6 +195,23 @@ export function TalentTransactionPinView({
             );
           })}
         </div>
+
+        {step === "confirm" && needsCurrentPin && (
+          <div className="max-w-xs mx-auto space-y-1.5">
+            <label className="block text-xs font-semibold text-[#001B40]">
+              Current 4-digit PIN
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={4}
+              value={existingPin}
+              onChange={(e) => setExistingPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              placeholder="••••"
+              className="w-full px-4 py-2.5 rounded-xl border border-neutral-200 text-center font-bold tracking-widest text-[#001B40] focus:border-[#001B40] focus:outline-hidden"
+            />
+          </div>
+        )}
 
         {/* Action Button */}
         <div className="pt-2">

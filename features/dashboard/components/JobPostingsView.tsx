@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { useAuth } from "@/lib/stores/auth-store";
 import CompareQuotesView, { DetailedQuote } from "./CompareQuotesView";
 import QuoteAcceptedView from "./QuoteAcceptedView";
 import ArtisanPublicProfileView from "./ArtisanPublicProfileView";
@@ -44,99 +45,6 @@ export interface PostedJob {
   quotes: ArtisanQuote[];
 }
 
-const INITIAL_POSTED_JOBS: PostedJob[] = [
-  {
-    id: "BFX-20541",
-    title: "Bathroom Plumbing Repair",
-    category: "Home & Construction",
-    service: "Plumbing → Leak repair",
-    location: "14 Ogui Road, Independence Layout, Enugu",
-    date: "Tomorrow · Sat 23 Aug",
-    time: "Morning · 8am – 12pm",
-    budget: "₦100,000+",
-    urgency: "Soon",
-    updatedAt: "Today · 11:04",
-    status: "receiving-quotes",
-    matchedProfessionals: 12,
-    quotesReceived: 3,
-    isAccessible: false,
-    someoneOnSite: true,
-    photos: [
-      { url: "/images/customers.png", caption: "Damp patch near the basin" },
-      { url: "/images/workers.png", caption: "Pipe joint underneath" },
-    ],
-    quotes: [
-      {
-        id: "q-1",
-        artisanName: "Emeka Okafor",
-        rating: 4.9,
-        completedJobs: 126,
-        price: 120000,
-        duration: "2 days",
-        avatarUrl: "/images/david.jpg",
-      },
-      {
-        id: "q-2",
-        artisanName: "Blessing Nwankwo",
-        rating: 4.7,
-        completedJobs: 74,
-        price: 87000,
-        duration: "3 days",
-        avatarUrl: "/images/sarah.jpg",
-      },
-      {
-        id: "q-3",
-        artisanName: "Chidi Nweze",
-        rating: 4.6,
-        completedJobs: 210,
-        price: 135000,
-        duration: "1 day",
-        avatarUrl: "/images/james.jpg",
-      },
-    ],
-  },
-  {
-    id: "BFX-20419",
-    title: "Kitchen Sink Pipe & Valve Repair",
-    category: "Home & Construction",
-    service: "Plumbing → Pipe repair",
-    location: "Plot 8, Bisalla Road, Independence Layout, Enugu",
-    date: "This week",
-    time: "Afternoon · 12pm – 4pm",
-    budget: "₦35,000 - ₦50,000",
-    urgency: "Flexible",
-    updatedAt: "Today · 09:15",
-    status: "no-quotes-yet",
-    matchedProfessionals: 3,
-    quotesReceived: 0,
-    isAccessible: true,
-    someoneOnSite: true,
-    photos: [
-      { url: "/images/hero-mobile.jpg", caption: "Kitchen under-counter valve" },
-    ],
-    quotes: [],
-  },
-  {
-    id: "BFX-19802",
-    title: "Water Heater Circuit Diagnostic",
-    category: "Home & Construction",
-    service: "Electrical → Wiring & breaker",
-    location: "14 Ogui Road, Independence Layout, Enugu",
-    date: "Ended 2 days ago",
-    time: "Flexible",
-    budget: "₦20,000",
-    urgency: "Flexible",
-    updatedAt: "14 days ago",
-    status: "expired",
-    matchedProfessionals: 8,
-    quotesReceived: 2,
-    isAccessible: true,
-    someoneOnSite: true,
-    photos: [],
-    quotes: [],
-  },
-];
-
 const CANCELLATION_REASONS = [
   "Found an artisan outside Bluefixx",
   "Problem resolved / No longer needed",
@@ -152,6 +60,8 @@ interface JobPostingsViewProps {
 
 export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps = {}) {
   const router = useRouter();
+  const { user } = useAuth();
+  const customerDisplayName = user?.fullName || "Customer";
 
   // Job data state
   const [jobs, setJobs] = useState<PostedJob[]>([]);
@@ -160,7 +70,7 @@ export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps =
 
   // Navigation subviews
   const [currentSubView, setCurrentSubView] = useState<JobSubView>("details");
-  const [activeArtisanId, setActiveArtisanId] = useState<string>("emeka-okafor");
+  const [activeArtisanId, setActiveArtisanId] = useState<string>("");
   const [acceptedQuote, setAcceptedQuote] = useState<DetailedQuote | null>(null);
 
   // Cancellation modal state
@@ -268,18 +178,18 @@ export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps =
 
     try {
       await cancelJobApi(selectedJob.id, reason);
-    } catch {
-      // Graceful local update if offline
+      setJobs((prev) =>
+        prev.map((j) =>
+          j.id === selectedJob.id ? { ...j, status: "cancelled" } : j
+        )
+      );
+      setIsCancelModalOpen(false);
+      toast.success(`Job post cancelled.`, { duration: 4000 });
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to cancel job post.");
+    } finally {
+      setIsCancelling(false);
     }
-
-    setJobs((prev) =>
-      prev.map((j) =>
-        j.id === selectedJob.id ? { ...j, status: "cancelled" } : j
-      )
-    );
-    setIsCancelling(false);
-    setIsCancelModalOpen(false);
-    toast.success(`Job post ${selectedJob.id} cancelled.`, { duration: 4000 });
   };
 
   // ══════════════════════════════════════════════════════════
@@ -314,10 +224,10 @@ export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps =
     return (
       <QuoteAcceptedView
         jobTitle={selectedJob.title}
-        customerName="Daniel C."
-        quoteAmount={acceptedQuote?.totalQuote || 120000}
-        submittedTime="Today · 11:37"
-        estimatedCompletion={acceptedQuote?.duration || "1 week"}
+        customerName={customerDisplayName}
+        quoteAmount={acceptedQuote?.totalQuote || 0}
+        submittedTime="Just now"
+        estimatedCompletion={acceptedQuote?.duration || "Flexible"}
         warranty={acceptedQuote?.warranty || "30 days"}
         onBack={() => setCurrentSubView("compare")}
         onViewJob={() => setCurrentSubView("details")}
@@ -335,12 +245,12 @@ export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps =
         bookingId={acceptedQuote?.bookingId}
         jobId={selectedJob.id}
         jobTitle={selectedJob.title}
-        artisanName={acceptedQuote?.artisanName || "Emeka Okafor"}
-        customerName="Daniel Chukwu"
+        artisanName={acceptedQuote?.artisanName || "Assigned Artisan"}
+        customerName={customerDisplayName}
         location={selectedJob.location}
-        quoteTotal={acceptedQuote?.totalQuote || 120000}
-        labourAmount={acceptedQuote?.labour || 80000}
-        materialsAmount={acceptedQuote?.materials || 40000}
+        quoteTotal={acceptedQuote?.totalQuote || 0}
+        labourAmount={acceptedQuote?.labour || 0}
+        materialsAmount={acceptedQuote?.materials || 0}
         onBackToJobs={() => setCurrentSubView("details")}
         onViewJobDetail={() => setCurrentSubView("details")}
       />

@@ -35,7 +35,7 @@ export function ArtisanNotificationSettingsView({
       sms: true,
     },
     {
-      id: "quotes",
+      id: "bookings",
       category: "Quotes & bookings",
       description: "Accepted quotes, schedule changes",
       push: true,
@@ -51,7 +51,7 @@ export function ArtisanNotificationSettingsView({
       sms: true,
     },
     {
-      id: "apprenticeship",
+      id: "apprenticeships",
       category: "Apprenticeship",
       description: "Applicants and apprentice progress",
       push: true,
@@ -99,7 +99,8 @@ export function ArtisanNotificationSettingsView({
         );
       })
       .catch((err) => {
-        console.debug("Notification preferences API offline or mocked.", err);
+        console.error("Failed to load notification preferences:", err);
+        toast.error("Could not load notification preferences.");
       });
 
     return () => {
@@ -124,12 +125,12 @@ export function ArtisanNotificationSettingsView({
       });
       await updateArtisanNotificationPreferencesApi(payload);
       toast.success("Notification preferences saved successfully");
-    } catch {
-      toast.success("Notification preferences saved successfully");
-    } finally {
-      setIsSaving(false);
       if (onSave) onSave();
       else onBack();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to save notification preferences.");
+    } finally {
+      setIsSaving(false);
     }
   };
 

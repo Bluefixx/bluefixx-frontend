@@ -25,29 +25,26 @@ interface ArtisanQuoteFormViewProps {
 export function ArtisanQuoteFormView({
   jobId,
   quoteId,
-  jobTitle = "Kitchen Plumbing Repair",
-  customerName = "Daniel C.",
-  customerBudget = "₦25,000 - ₦50,000",
+  jobTitle = "Service Request",
+  customerName = "Customer",
+  customerBudget = "Negotiable",
   onBack,
   onQuoteSent,
 }: ArtisanQuoteFormViewProps) {
-  const [labour, setLabour] = useState("30,000");
-  const [materials, setMaterials] = useState("15,000");
+  const [labour, setLabour] = useState("");
+  const [materials, setMaterials] = useState("0");
   const [completionTime, setCompletionTime] = useState("2 days");
   const [warranty, setWarranty] = useState("21 days");
-  const [workDescription, setWorkDescription] = useState(
-    "Shut off the supply, replace the corroded section of pipe under the sink with new PVC, reseal both joints and pressure test. I'll also check the cabinet base for water damage."
-  );
+  const [workDescription, setWorkDescription] = useState("");
   const [materialsIncluded, setMaterialsIncluded] = useState("");
   const [materialsNotIncluded, setMaterialsNotIncluded] = useState("");
   const [additionalNotes, setAdditionalNotes] = useState("");
 
-  // Calculate live totals
+  // Calculate live totals (customer pays platform fee on checkout; artisan receives 100% of quoted base)
   const numLabour = parseInt(labour.replace(/\D/g, ""), 10) || 0;
   const numMaterials = parseInt(materials.replace(/\D/g, ""), 10) || 0;
   const quoteTotal = numLabour + numMaterials;
-  const serviceFee = Math.round(quoteTotal * 0.07);
-  const netEarnings = quoteTotal - serviceFee;
+  const netEarnings = quoteTotal;
 
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -74,10 +71,33 @@ export function ArtisanQuoteFormView({
       }
 
       const parsedWarrantyDays = parseInt(warranty.replace(/\D/g, ""), 10) || 0;
-      const parsedDurationDays = parseInt(completionTime.replace(/\D/g, ""), 10) || 1;
+      const parsedDurationDays =
+        completionTime === "Same day"
+          ? 0
+          : completionTime === "1 week"
+          ? 7
+          : parseInt(completionTime.replace(/\D/g, ""), 10) || 1;
+      const materialsList =
+        numMaterials > 0
+          ? [
+              {
+                name: materialsIncluded.trim() || "Materials",
+                amount: nairaToKobo(numMaterials),
+                supplier: "ARTISAN" as const,
+              },
+            ]
+          : materialsIncluded.trim()
+          ? [
+              {
+                name: materialsIncluded.trim(),
+                amount: 0,
+                supplier: "ARTISAN" as const,
+              },
+            ]
+          : [];
       const offer = await submitArtisanOfferApi(resolvedQuoteId, {
         labour: nairaToKobo(numLabour),
-        materials: numMaterials > 0 ? [{ name: "Materials", amount: nairaToKobo(numMaterials), supplier: "ARTISAN" }] : [],
+        materials: materialsList,
         warrantyDays: parsedWarrantyDays,
         durationDays: parsedDurationDays,
         scope: workDescription,
@@ -327,15 +347,16 @@ export function ArtisanQuoteFormView({
 
             {/* Blue Fee Calculation Box */}
             <div className="p-4 rounded-2xl bg-[#EBF1F7]/70 border border-[#CBDCE9] text-xs text-[#001B40] leading-relaxed">
-              BlueFixx deducts a 7% service fee (₦{serviceFee.toLocaleString()}) when the job is completed, so you receive ₦{netEarnings.toLocaleString()} before ₦0 insurance.
+              BlueFixx charges platform fees to the customer at checkout, so you receive 100% of your quoted base (₦{netEarnings.toLocaleString()}).
             </div>
 
             {/* Send Quote Submit Action */}
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-white text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer"
+              disabled={isSubmitting}
+              className="w-full py-3.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-white text-xs sm:text-sm font-bold transition-all shadow-xs cursor-pointer disabled:opacity-50"
             >
-              Send Quote
+              {isSubmitting ? "Sending Quote..." : "Send Quote"}
             </button>
           </div>
         </div>

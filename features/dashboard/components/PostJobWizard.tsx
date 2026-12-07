@@ -30,27 +30,22 @@ export default function PostJobWizard() {
   // ════════════════════════════════════════════════════════════
   // STEP 2 STATE: DETAILS
   // ════════════════════════════════════════════════════════════
-  const [selectedTask, setSelectedTask] = useState("Leak & burst pipe repair");
-  const [description, setDescription] = useState(
-    "Water is dripping under the kitchen sink since last night. The cabinet floor is already soaked."
-  );
+  const [selectedTask, setSelectedTask] = useState("");
+  const [description, setDescription] = useState("");
   // Matches exact 4 pill options in screenshot media_1792089149636.png
   const [urgency, setUrgency] = useState<string>("Emergency, today");
 
   // ════════════════════════════════════════════════════════════
   // STEP 3 STATE: PHOTOS & VOICE NOTE
   // ════════════════════════════════════════════════════════════
-  const [photos, setPhotos] = useState<string[]>([
-    "/images/customers.png",
-    "/images/workers.png",
-  ]);
+  const [photos, setPhotos] = useState<string[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Real voice note recording & audio player state
-  const [hasVoiceNote, setHasVoiceNote] = useState<boolean>(true);
+  const [hasVoiceNote, setHasVoiceNote] = useState<boolean>(false);
   const [voiceNoteUrl, setVoiceNoteUrl] = useState<string>("");
   const [isRecording, setIsRecording] = useState<boolean>(false);
-  const [recordingSeconds, setRecordingSeconds] = useState<number>(17);
+  const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
   const [isPlayingVoice, setIsPlayingVoice] = useState<boolean>(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -70,9 +65,7 @@ export default function PostJobWizard() {
   // STEP 5 STATE: ADDRESS
   // ════════════════════════════════════════════════════════════
   const [selectedAddressId, setSelectedAddressId] = useState<string>("");
-  const [accessNotes, setAccessNotes] = useState<string>(
-    "Blue gate, second building after the pharmacy"
-  );
+  const [accessNotes, setAccessNotes] = useState<string>("");
   const [savedAddresses, setSavedAddresses] = useState<Array<{ id: string; label: string; address: string }>>([]);
   const [isAddAddressModalOpen, setIsAddAddressModalOpen] = useState(false);
   const [newAddrLabel, setNewAddrLabel] = useState("Home");
@@ -100,6 +93,7 @@ export default function PostJobWizard() {
   ];
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [createdJobId, setCreatedJobId] = useState<string>("");
   const [mediaIds, setMediaIds] = useState<string[]>([]);
   const [voiceMediaId, setVoiceMediaId] = useState<string | null>(null);
   const [pendingUploads, setPendingUploads] = useState(0);
@@ -184,11 +178,26 @@ export default function PostJobWizard() {
         const addresses = await getSavedAddressesApi();
         if (addresses && addresses.length > 0) {
           setSavedAddresses(
-            addresses.map((a) => ({
-              id: a.id,
-              label: a.title,
-              address: `${a.street}, ${a.area || a.city}, ${a.state}`,
-            }))
+            addresses.map((a) => {
+              const raw = a as unknown as {
+                id: string;
+                label?: string;
+                title?: string;
+                address?: string;
+                street?: string;
+                area?: string;
+                city?: string;
+                state?: string;
+              };
+              const formatted =
+                raw.address ||
+                [raw.street, raw.area || raw.city, raw.state].filter(Boolean).join(", ");
+              return {
+                id: raw.id,
+                label: raw.label || raw.title || "Saved Address",
+                address: formatted || "Saved location",
+              };
+            })
           );
           setSelectedAddressId(addresses[0].id);
         }
@@ -203,6 +212,10 @@ export default function PostJobWizard() {
   // NAVIGATION HANDLERS
   // ════════════════════════════════════════════════════════════
   const handleNext = async () => {
+    if (currentStep === 2 && description.trim().length < 10) {
+      toast.error("Please describe the job in at least 10 characters.");
+      return;
+    }
     if (currentStep === 7) {
       if (pendingUploads > 0) {
         toast("Please wait for your photos or voice note to finish uploading.");
@@ -223,17 +236,39 @@ export default function PostJobWizard() {
       }
 
       // Map budget string to kobo
-      let budgetKobo = 10000000; // default 100,000 NGN = 10,000,000 kobo
+      let budgetKobo = 10000000; // fallback 100,000 NGN = 10,000,000 kobo
       if (customBudget) {
         const num = parseInt(customBudget.replace(/[^0-9]/g, ""), 10);
         if (!isNaN(num) && num > 0) {
           budgetKobo = num * 100;
         }
+      } else if (selectedBudgetOption) {
+        const nums = selectedBudgetOption.match(/\d[\d,]*/g);
+        if (nums && nums.length > 0) {
+          const parsed = parseInt(nums[nums.length - 1].replace(/,/g, ""), 10);
+          if (!isNaN(parsed) && parsed > 0) {
+            budgetKobo = parsed * 100;
+          }
+        }
+      }
+
+      if (description.trim().length < 10) {
+        toast.dismiss(loadingToast);
+        setIsSubmitting(false);
+        toast.error("Please describe the job in at least 10 characters.");
+        setCurrentStep(2);
+        return;
       }
 
       const now = new Date();
-      const preferredStart = new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString();
-      const preferredEnd = new Date(now.getTime() + 6 * 60 * 60 * 1000).toISOString();
+      let startOffsetHours = 2;
+      if (selectedTimeSlot.toLowerCase().includes("tomorrow")) startOffsetHours = 24;
+      else if (selectedTimeSlot.toLowerCase().includes("this week")) startOffsetHours = 48;
+      else if (selectedTimeSlot.toLowerCase().includes("flexible")) startOffsetHours = 72;
+      const preferredStart = new Date(now.getTime() + startOffsetHours * 60 * 60 * 1000).toISOString();
+      const preferredEnd = new Date(
+        now.getTime() + (startOffsetHours + 4) * 60 * 60 * 1000
+      ).toISOString();
 
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       let catalogList = realServices;
@@ -279,7 +314,7 @@ export default function PostJobWizard() {
       }
 
       try {
-        await createJobApi(
+        const created = await createJobApi(
           {
             serviceId: resolvedServiceId,
             title: `${selectedService.name} - ${selectedTask}`,
@@ -289,12 +324,15 @@ export default function PostJobWizard() {
             preferredStart,
             preferredEnd,
             budgetMinimum: budgetKobo,
-            budgetMaximum: budgetKobo * 1.5,
+            budgetMaximum: Math.round(budgetKobo * 1.5),
             mediaIds: [...mediaIds, ...(voiceMediaId ? [voiceMediaId] : [])],
             submit: true,
           },
           `job-${Date.now()}`
         );
+        if (created?.id) {
+          setCreatedJobId(created.id);
+        }
 
         toast.dismiss(loadingToast);
         toast.success("Job published successfully!");
@@ -396,7 +434,8 @@ export default function PostJobWizard() {
         };
 
         mediaRecorder.onstop = () => {
-          const mimeType = mediaRecorder.mimeType || "audio/webm";
+          const rawMime = mediaRecorder.mimeType || "audio/webm";
+          const mimeType = rawMime.split(";")[0].trim() || "audio/webm";
           const ext = mimeType.includes("mp4") ? "m4a" : mimeType.includes("ogg") ? "ogg" : "webm";
           const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
           const url = URL.createObjectURL(audioBlob);
@@ -434,19 +473,8 @@ export default function PostJobWizard() {
         throw new Error("getUserMedia not supported");
       }
     } catch {
-      // Graceful realistic fallback if microphone is blocked or not available in environment
-      setIsRecording(true);
-      setRecordingSeconds(0);
-      toast("Recording audio...", { icon: "🎙️" });
-      timerIntervalRef.current = setInterval(() => {
-        setRecordingSeconds((prev) => {
-          if (prev >= 17) {
-            stopRecording();
-            return 17;
-          }
-          return prev + 1;
-        });
-      }, 1000);
+      toast.error("Microphone access is unavailable. Please allow microphone permissions to record a voice note.");
+      setIsRecording(false);
     }
   };
 
@@ -2167,7 +2195,7 @@ export default function PostJobWizard() {
             <div className="text-left bg-neutral-50/60 rounded-2xl p-5 border border-neutral-200/60 space-y-3">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-neutral-400">
-                  Job ID · BFX-20541
+                  Job ID · {createdJobId ? createdJobId.slice(0, 12).toUpperCase() : "PUBLISHED"}
                 </span>
                 <span className="inline-flex items-center gap-1 font-semibold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-full">
                   <span>•</span> Receiving Quotes

@@ -42,14 +42,14 @@ export default function RateArtisanView({
         text: publicComment || "Great work completed.",
         wouldRecommend: wouldRecommend === "yes",
       });
-    } catch {
-      // Graceful fallback
-    }
-
-    setIsSubmitting(false);
-    toast.success("Thank you! Your review for " + artisanName + " has been published.");
-    if (onSubmitSuccess) {
-      onSubmitSuccess();
+      toast.success("Thank you! Your review for " + artisanName + " has been published.");
+      if (onSubmitSuccess) {
+        onSubmitSuccess();
+      }
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Failed to publish review. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

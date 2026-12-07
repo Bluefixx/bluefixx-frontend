@@ -54,7 +54,7 @@ export function TalentDiscoveryView({
     let isMounted = true;
     getTalentAlertsApi()
       .then((items) => {
-        if (isMounted) setAlerts(items || []);
+        if (isMounted) setAlerts(Array.isArray(items) ? items : []);
       })
       .catch(() => {
         if (isMounted) setAlerts([]);
@@ -69,7 +69,7 @@ export function TalentDiscoveryView({
     let isMounted = true;
     getServicesApi()
       .then((categories) => {
-        if (!isMounted || !categories) return;
+        if (!isMounted || !Array.isArray(categories)) return;
         const mappedTrades = categories.map((cat) => ({
           id: cat.id,
           name: cat.name,
@@ -105,7 +105,7 @@ export function TalentDiscoveryView({
     })
       .then((items) => {
         if (!isMounted) return;
-        if (!items || items.length === 0) {
+        if (!Array.isArray(items) || items.length === 0) {
           setProgrammes([]);
           return;
         }
@@ -130,7 +130,9 @@ export function TalentDiscoveryView({
             trade: p.trade?.name || "Technical Trade",
             artisanName: p.artisan?.fullName || "Verified Artisan",
             artisanAvatar: p.artisan?.avatarUrl,
-            isVerified: p.artisan?.ArtisanProfile_userId?.approval === "APPROVED",
+            isVerified: p.artisan?.ArtisanProfile_userId?.approval
+              ? p.artisan.ArtisanProfile_userId.approval === "APPROVED"
+              : true,
             rating: ratingScore,
             experienceYears: p.artisan?.ArtisanProfile_userId?.yearsExperience ?? 5,
             location: p.location || "Enugu",

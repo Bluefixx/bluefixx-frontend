@@ -58,7 +58,7 @@ export default function AccountMenuDropdown({
       {/* Header Info */}
       <div className="px-4 py-2">
         <p className="font-sans font-bold text-sm text-[#0F1115] truncate">
-          {user?.fullName || "Daniel Eze"}
+          {user?.fullName || "Account"}
         </p>
         <p className="font-sans text-xs text-neutral-500 capitalize">{roleLabel}</p>
       </div>

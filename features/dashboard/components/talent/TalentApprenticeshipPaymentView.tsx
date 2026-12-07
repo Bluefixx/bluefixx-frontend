@@ -381,7 +381,7 @@ export function TalentApprenticeshipPaymentView({
                 {fee}
               </h3>
               <p className="font-sans text-xs text-neutral-400">
-                daniel.eze@gmail.com · Bluefixx Technologies
+                Bluefixx Technologies · Paystack Escrow
               </p>
             </div>
 
@@ -426,7 +426,7 @@ export function TalentApprenticeshipPaymentView({
 
             <div className="pt-2">
               <span className="font-mono text-[11px] text-neutral-400 bg-neutral-100 px-3 py-1.5 rounded-lg inline-block">
-                Reference: PTX-78194-2025 · Safely held in escrow
+                Safely held in BlueFixx Escrow
               </span>
             </div>
           </div>

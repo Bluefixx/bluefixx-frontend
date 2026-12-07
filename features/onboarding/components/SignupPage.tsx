@@ -275,14 +275,20 @@ export default function SignupPage() {
         if (res.challengeId) {
           setChallengeId(res.challengeId);
         }
-        setOtpChannel(res.channel || channel);
-        setOtpDestination(res.destination || (channel === "EMAIL" ? targetEmail : payloadPhone));
+        const resolvedChannel = res.channel || channel;
+        setOtpChannel(resolvedChannel);
+        setOtpDestination(res.destination || (resolvedChannel === "EMAIL" ? targetEmail : payloadPhone));
 
         setVerificationPhone(payloadPhone);
         setIsChannelModalOpen(false);
         setRegistrationStep(3);
-        const destinationText = res.destination || (channel === "EMAIL" ? targetEmail : payloadPhone);
-        toast.success(res.message || `Verification code sent to ${destinationText}`);
+        const destinationText =
+          res.destination || (resolvedChannel === "EMAIL" ? targetEmail : payloadPhone);
+        toast.success(
+          resolvedChannel === "SMS"
+            ? `Verification code sent via SMS to ${destinationText}`
+            : res.message || `Verification code sent to ${destinationText}`
+        );
       } catch (err: unknown) {
         if (err instanceof ApiError) {
           if (err.code === "SMS_UNAVAILABLE") {
@@ -447,13 +453,18 @@ export default function SignupPage() {
       if (res.channel) setOtpChannel(res.channel);
       if (res.destination) setOtpDestination(res.destination);
 
+      const resolvedChannel = res.channel || otpChannel;
       const destinationText =
         res.destination ||
         otpDestination ||
-        (otpChannel === "EMAIL"
+        (resolvedChannel === "EMAIL"
           ? registrationData.email || email
           : verificationPhone || phoneForVerify);
-      toast.success(res.message || `New code sent to ${destinationText}`);
+      toast.success(
+        resolvedChannel === "SMS"
+          ? `New verification code sent via SMS to ${destinationText}`
+          : res.message || `New code sent to ${destinationText}`
+      );
       setOtpDigits(["", "", "", "", "", ""]);
       setOtpError(false);
       digitInputRefs.current[0]?.focus();
@@ -535,18 +546,30 @@ export default function SignupPage() {
       }
 
       const availableCities = getCitiesForState(targetState);
-      const rawCity = loc.city?.trim();
-      if (rawCity) {
-        const exactMatch = availableCities.find(
-          (c) => c.name.toLowerCase() === rawCity.toLowerCase()
+      const candidateCityOrArea = [loc.area?.trim(), loc.city?.trim()].filter(
+        (v): v is string => Boolean(v)
+      );
+      const matchedCity = candidateCityOrArea.reduce<string | undefined>((found, candidate) => {
+        if (found) return found;
+        const exact = availableCities.find(
+          (c) => c.name.toLowerCase() === candidate.toLowerCase()
         );
-        if (exactMatch) {
-          setCustomDetectedCity(null);
-          setSelectedCity(exactMatch.name);
-        } else {
-          setCustomDetectedCity(rawCity);
-          setSelectedCity(rawCity);
-        }
+        if (exact) return exact.name;
+        const partial = availableCities.find(
+          (c) =>
+            candidate.toLowerCase().includes(c.name.toLowerCase()) ||
+            c.name.toLowerCase().includes(candidate.toLowerCase())
+        );
+        return partial?.name;
+      }, undefined);
+
+      const rawCity = matchedCity || loc.area?.trim() || loc.city?.trim();
+      if (matchedCity) {
+        setCustomDetectedCity(null);
+        setSelectedCity(matchedCity);
+      } else if (rawCity) {
+        setCustomDetectedCity(rawCity);
+        setSelectedCity(rawCity);
       } else if (normalizedState && availableCities.length > 0) {
         setCustomDetectedCity(null);
         setSelectedCity(availableCities[0].name);

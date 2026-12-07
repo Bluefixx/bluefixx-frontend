@@ -1,16 +1,17 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
+import { useAuth } from "@/lib/stores/auth-store";
+import { ApiError } from "@/lib/api/client";
 import {
   getArtisanOnboardingApi,
   patchArtisanOnboardingApi,
   submitArtisanOnboardingApi,
-  getServicesCatalogApi,
 } from "@/lib/api/artisan";
 import { uploadMediaFile } from "@/lib/api/media";
-import { nairaToKobo, koboToNaira } from "@/lib/utils/currency";
+import { nairaToKobo } from "@/lib/utils/currency";
 
 interface ArtisanOnboardingFlowProps {
   onBackToDashboard: () => void;
@@ -18,53 +19,21 @@ interface ArtisanOnboardingFlowProps {
   initialStep?: number;
 }
 
+function isUnauthorizedError(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 401;
+}
+
 export function ArtisanOnboardingFlow({
   onBackToDashboard,
   onCompleteVerification,
   initialStep = 1,
 }: ArtisanOnboardingFlowProps) {
+  const { user } = useAuth();
   const [currentStep, setCurrentStep] = useState<number>(initialStep);
   const [isSaving, setIsSaving] = useState(false);
   const [onboardingApproval, setOnboardingApproval] = useState<string>("DRAFT");
   const [feedbackMessage, setFeedbackMessage] = useState<string>("");
-
-  // Load resumable onboarding draft and trades catalog from API
-  useEffect(() => {
-    let mounted = true;
-    getArtisanOnboardingApi()
-      .then((res) => {
-        if (!mounted || !res) return;
-        setOnboardingApproval(res.approval);
-        if (res.feedback) setFeedbackMessage(res.feedback);
-        if (res.approval === "REJECTED") setShowIdentityFailed(true);
-
-        const draft = res.draft;
-        if (draft) {
-          if (draft.fullName) setFullName(draft.fullName);
-          if (draft.bio) setBio(draft.bio);
-          if (draft.yearsExperience !== undefined) setExperienceYears(String(draft.yearsExperience));
-          if (draft.area) setBaseLocation(draft.area);
-          if (draft.radiusKm) setTravelDistance(`${draft.radiusKm} km`);
-          if (draft.tradeIds && draft.tradeIds.length > 0) setSelectedTrades(draft.tradeIds);
-          if (draft.portfolio && draft.portfolio.length > 0) {
-            setPortfolioPhotos(
-              draft.portfolio.map((p) => ({
-                id: p.id,
-                url: p.url || "/images/workers.png",
-                title: p.title || "Trade work",
-              }))
-            );
-          }
-        }
-      })
-      .catch((err) => {
-        console.debug("Onboarding API offline or mocked.", err);
-      });
-
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const [identityAlreadySaved, setIdentityAlreadySaved] = useState(false);
 
   // Failure simulation state for Step 2
   const [showIdentityFailed, setShowIdentityFailed] = useState(false);
@@ -72,12 +41,19 @@ export function ArtisanOnboardingFlow({
   // -------------------------------------------------------------
   // STEP 1 STATE: Your details
   // -------------------------------------------------------------
-  const [fullName, setFullName] = useState("John Obiora");
-  const [phoneNumber, setPhoneNumber] = useState("+234 803 555 0142");
-  const [experienceYears, setExperienceYears] = useState("7");
-  const [bio, setBio] = useState(
-    "Plumber and welder based in Independence Layout. I handle leak repairs, pipe installation, pressure pumps and general fabrication across Enugu North. I explain the task before I start and clean up after."
-  );
+  const [fullName, setFullName] = useState(user?.fullName || "");
+  const [phoneNumber, setPhoneNumber] = useState(user?.phone || "");
+  const [experienceYears, setExperienceYears] = useState("");
+  const [bio, setBio] = useState("");
+
+  // Sync user name/phone if auth hydrates after mount
+  useEffect(() => {
+    if (user?.fullName) setFullName((prev) => prev || user.fullName);
+    if (user?.phone) setPhoneNumber((prev) => prev || user.phone);
+    if (user?.city && user?.state) {
+      setBaseLocation((prev) => prev || `${user.city}, ${user.state}`);
+    }
+  }, [user?.fullName, user?.phone, user?.city, user?.state]);
 
   // -------------------------------------------------------------
   // STEP 2 STATE: Identity check
@@ -85,38 +61,20 @@ export function ArtisanOnboardingFlow({
   const [ninNumber, setNinNumber] = useState("");
   const [govIdMediaId, setGovIdMediaId] = useState<string | null>(null);
   const [selfieMediaId, setSelfieMediaId] = useState<string | null>(null);
+  const [selfiePreviewUrl, setSelfiePreviewUrl] = useState<string | null>(null);
   const [isUploadingGovId, setIsUploadingGovId] = useState(false);
   const [isUploadingSelfie, setIsUploadingSelfie] = useState(false);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
   const govIdInputRef = useRef<HTMLInputElement | null>(null);
-  const selfieInputRef = useRef<HTMLInputElement | null>(null);
-  const hasGovId = Boolean(govIdMediaId);
-  const hasLiveness = Boolean(selfieMediaId);
+  const selfieUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const selfieCaptureFallbackRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const hasGovId = Boolean(govIdMediaId) || identityAlreadySaved;
+  const hasLiveness = Boolean(selfieMediaId) || identityAlreadySaved;
   const [ninError, setNinError] = useState("");
   const [identityIncompleteError, setIdentityIncompleteError] = useState(false);
-
-  const handleUploadIdentityMedia = async (
-    file: File,
-    kind: "govId" | "selfie"
-  ) => {
-    if (kind === "govId") setIsUploadingGovId(true);
-    else setIsUploadingSelfie(true);
-    try {
-      const uploaded = await uploadMediaFile(file, "IDENTITY");
-      if (kind === "govId") {
-        setGovIdMediaId(uploaded.id);
-        toast.success("Government ID uploaded successfully.");
-      } else {
-        setSelfieMediaId(uploaded.id);
-        toast.success("Selfie uploaded successfully.");
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to upload identity file.";
-      toast.error(msg);
-    } finally {
-      if (kind === "govId") setIsUploadingGovId(false);
-      else setIsUploadingSelfie(false);
-    }
-  };
 
   // -------------------------------------------------------------
   // STEP 3 STATE: Trade & service area
@@ -135,13 +93,210 @@ export function ArtisanOnboardingFlow({
     "Cleaning",
     "Solar installation",
   ];
-  const [selectedTrades, setSelectedTrades] = useState<string[]>([
-    "Plumbing",
-    "Welding",
-    "Generator Repair",
-  ]);
-  const [baseLocation, setBaseLocation] = useState("Independence Layout, Enugu");
+  const [selectedTrades, setSelectedTrades] = useState<string[]>([]);
+  const [baseLocation, setBaseLocation] = useState(
+    user?.city && user?.state ? `${user.city}, ${user.state}` : ""
+  );
   const [travelDistance, setTravelDistance] = useState("10 km");
+
+  // -------------------------------------------------------------
+  // STEP 4 STATE: Pricing
+  // -------------------------------------------------------------
+  const [pricingRanges, setPricingRanges] = useState([
+    {
+      service: "Standard call-out / inspection",
+      min: "",
+      max: "",
+    },
+    {
+      service: "Repair & maintenance",
+      min: "",
+      max: "",
+    },
+    {
+      service: "Full installation",
+      min: "",
+      max: "",
+    },
+  ]);
+
+  // -------------------------------------------------------------
+  // STEP 5 STATE: Portfolio
+  // -------------------------------------------------------------
+  const [portfolioPhotos, setPortfolioPhotos] = useState<
+    Array<{ id: string; url: string; title: string }>
+  >([]);
+  const [isUploadingPortfolio, setIsUploadingPortfolio] = useState(false);
+  const portfolioInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Load resumable onboarding draft from API
+  useEffect(() => {
+    let mounted = true;
+    getArtisanOnboardingApi()
+      .then((res) => {
+        if (!mounted || !res) return;
+        setOnboardingApproval(res.approval);
+        if (res.feedback) setFeedbackMessage(res.feedback);
+        if (res.approval === "REJECTED") setShowIdentityFailed(true);
+        if (res.phone) setPhoneNumber(res.phone);
+        if (res.identitySaved) setIdentityAlreadySaved(true);
+
+        const draft = res.draft;
+        if (draft) {
+          if (draft.fullName) setFullName(draft.fullName);
+          if (draft.bio) setBio(draft.bio);
+          if (draft.yearsExperience !== undefined && draft.yearsExperience !== null) {
+            setExperienceYears(String(draft.yearsExperience));
+          }
+          if (draft.area) setBaseLocation(draft.area);
+          if (draft.radiusKm) setTravelDistance(`${draft.radiusKm} km`);
+          if (draft.tradeIds && draft.tradeIds.length > 0) setSelectedTrades(draft.tradeIds);
+          if (draft.services && draft.services.length > 0) {
+            setPricingRanges(
+              draft.services.map((s) => ({
+                service: s.description || "Service",
+                min: s.minimum ? String(Math.round(Number(s.minimum) / 100)) : "",
+                max: s.maximum ? String(Math.round(Number(s.maximum) / 100)) : "",
+              }))
+            );
+          }
+          if (draft.portfolio && draft.portfolio.length > 0) {
+            setPortfolioPhotos(
+              draft.portfolio.map((p) => ({
+                id: p.id,
+                url: p.url || "/images/workers.png",
+                title: p.title || "Trade work",
+              }))
+            );
+          }
+
+          // Resume at the first incomplete step when returning to verification
+          if (initialStep === 1 && res.approval !== "REJECTED") {
+            const step1Done = Boolean(draft.bio && draft.yearsExperience !== undefined);
+            const step2Done = Boolean(res.identitySaved);
+            const step3Done = Boolean(draft.tradeIds && draft.tradeIds.length > 0 && draft.area);
+            const step4Done = Boolean(draft.services && draft.services.length > 0);
+            if (!step1Done) setCurrentStep(1);
+            else if (!step2Done) setCurrentStep(2);
+            else if (!step3Done) setCurrentStep(3);
+            else if (!step4Done) setCurrentStep(4);
+            else setCurrentStep(5);
+          }
+        }
+      })
+      .catch((err) => {
+        console.debug("Onboarding API offline or unauthenticated.", err);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [initialStep]);
+
+  const stopCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopCameraStream();
+    };
+  }, [stopCameraStream]);
+
+  const handleUploadIdentityMedia = async (
+    file: File,
+    kind: "govId" | "selfie"
+  ) => {
+    if (kind === "govId") setIsUploadingGovId(true);
+    else setIsUploadingSelfie(true);
+    try {
+      const uploaded = await uploadMediaFile(file, "IDENTITY");
+      if (kind === "govId") {
+        setGovIdMediaId(uploaded.id);
+        toast.success("Government ID uploaded successfully.");
+      } else {
+        setSelfieMediaId(uploaded.id);
+        setSelfiePreviewUrl(uploaded.url || URL.createObjectURL(file));
+        toast.success("Selfie uploaded successfully.");
+      }
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      const msg = err instanceof Error ? err.message : "Failed to upload identity file.";
+      toast.error(msg);
+    } finally {
+      if (kind === "govId") setIsUploadingGovId(false);
+      else setIsUploadingSelfie(false);
+    }
+  };
+
+  const handleUseSignupPhoto = async () => {
+    if (!user?.avatarUrl) return;
+    setIsUploadingSelfie(true);
+    try {
+      const resp = await fetch(user.avatarUrl);
+      if (!resp.ok) throw new Error("Could not load your signup photo.");
+      const blob = await resp.blob();
+      const file = new File([blob], "signup-selfie.jpg", {
+        type: blob.type || "image/jpeg",
+      });
+      await handleUploadIdentityMedia(file, "selfie");
+    } catch {
+      toast.error("Could not reuse your signup photo. Please take or upload a fresh selfie.");
+      setIsUploadingSelfie(false);
+    }
+  };
+
+  const handleOpenCamera = async () => {
+    setCameraError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      selfieCaptureFallbackRef.current?.click();
+      return;
+    }
+    setIsCameraOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false,
+      });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+    } catch {
+      setCameraError("Camera access was denied or unavailable. You can upload a photo instead.");
+    }
+  };
+
+  const handleCaptureSelfie = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      toast.error("Camera is still initializing. Please wait a moment.");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          toast.error("Failed to capture selfie.");
+          return;
+        }
+        const file = new File([blob], `selfie-${Date.now()}.jpg`, { type: "image/jpeg" });
+        stopCameraStream();
+        setIsCameraOpen(false);
+        void handleUploadIdentityMedia(file, "selfie");
+      },
+      "image/jpeg",
+      0.92
+    );
+  };
 
   const toggleTrade = (trade: string) => {
     if (selectedTrades.includes(trade)) {
@@ -155,32 +310,6 @@ export function ArtisanOnboardingFlow({
     }
   };
 
-  // -------------------------------------------------------------
-  // STEP 4 STATE: Pricing
-  // -------------------------------------------------------------
-  const [pricingRanges, setPricingRanges] = useState([
-    {
-      service: "Leak & burst pipe repair",
-      min: "25,000",
-      max: "50,000",
-    },
-    {
-      service: "Water heater installation",
-      min: "30,000",
-      max: "60,000",
-    },
-    {
-      service: "Pressure pump servicing",
-      min: "20,000",
-      max: "40,000",
-    },
-    {
-      service: "Gate fabrication",
-      min: "80,000",
-      max: "250,000",
-    },
-  ]);
-
   const updatePrice = (
     index: number,
     field: "min" | "max",
@@ -191,55 +320,38 @@ export function ArtisanOnboardingFlow({
     setPricingRanges(updated);
   };
 
-  // -------------------------------------------------------------
-  // STEP 5 STATE: Portfolio
-  // -------------------------------------------------------------
-  const initialPhotos = [
-    {
-      id: "photo-1",
-      url: "/images/workers.png",
-      title: "Under-sink plumbing repair",
-    },
-    {
-      id: "photo-2",
-      url: "/images/customers.png",
-      title: "Bathroom tiles and fixtures",
-    },
-    {
-      id: "photo-3",
-      url: "/images/workers.png",
-      title: "Circuit breaker installation",
-    },
-    {
-      id: "photo-4",
-      url: "/images/customers.png",
-      title: "POP ceiling recessed lighting",
-    },
-    {
-      id: "photo-5",
-      url: "/images/workers.png",
-      title: "Bedroom wardrobe cabinetry",
-    },
-  ];
-  const [portfolioPhotos, setPortfolioPhotos] = useState<
-    Array<{ id: string; url: string; title: string }>
-  >(initialPhotos);
-
-  const handleAddSamplePhoto = () => {
-    const newId = `photo-${Date.now()}`;
-    setPortfolioPhotos([
-      ...portfolioPhotos,
-      {
-        id: newId,
-        url: "/images/workers.png",
-        title: "Additional trade project photo",
-      },
-    ]);
-    toast.success("Photo added to portfolio!");
+  const handleUploadPortfolioPhoto = async (file: File) => {
+    setIsUploadingPortfolio(true);
+    try {
+      const uploaded = await uploadMediaFile(file, "PORTFOLIO");
+      const previewUrl = uploaded.url || URL.createObjectURL(file);
+      const nextPhotos = [
+        ...portfolioPhotos,
+        {
+          id: uploaded.id,
+          url: previewUrl,
+          title: file.name.replace(/\.[^.]+$/, "") || "Completed job photo",
+        },
+      ];
+      setPortfolioPhotos(nextPhotos);
+      await patchArtisanOnboardingApi({
+        portfolioIds: nextPhotos.map((p) => p.id),
+      });
+      toast.success("Photo added to portfolio!");
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      toast.error(err instanceof Error ? err.message : "Failed to upload portfolio photo.");
+    } finally {
+      setIsUploadingPortfolio(false);
+    }
   };
 
   const handleRemovePhoto = (id: string) => {
-    setPortfolioPhotos(portfolioPhotos.filter((p) => p.id !== id));
+    const nextPhotos = portfolioPhotos.filter((p) => p.id !== id);
+    setPortfolioPhotos(nextPhotos);
+    void patchArtisanOnboardingApi({
+      portfolioIds: nextPhotos.map((p) => p.id),
+    }).catch(() => {});
     toast.success("Photo removed");
   };
 
@@ -249,44 +361,58 @@ export function ArtisanOnboardingFlow({
   const handleSaveAndExit = async () => {
     setIsSaving(true);
     try {
-      await patchArtisanOnboardingApi({
-        fullName,
-        bio,
-        yearsExperience: parseInt(experienceYears) || 0,
-        area: baseLocation,
-        radiusKm: parseInt(travelDistance) || 10,
-        tradeIds: selectedTrades,
-      });
+      const payload: Record<string, unknown> = {};
+      if (fullName.trim()) payload.fullName = fullName.trim();
+      if (bio.trim()) payload.bio = bio.trim();
+      if (experienceYears.trim()) {
+        payload.yearsExperience = parseInt(experienceYears, 10) || 0;
+      }
+      if (baseLocation.trim()) payload.area = baseLocation.trim();
+      if (travelDistance) payload.radiusKm = parseInt(travelDistance, 10) || 10;
+      if (selectedTrades.length > 0) payload.tradeIds = selectedTrades;
+
+      await patchArtisanOnboardingApi(payload);
       toast.success("Application draft saved.");
-    } catch {
-      toast.success("Application progress saved locally.");
+      onBackToDashboard();
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) {
+        // Session expired; auth failure handler is already redirecting to /login.
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : "Could not save draft right now.");
+      onBackToDashboard();
     } finally {
       setIsSaving(false);
-      onBackToDashboard();
     }
   };
 
   const handleStep1Continue = async () => {
-    if (!fullName.trim() || !phoneNumber.trim() || !bio.trim()) {
+    if (!fullName.trim() || !phoneNumber.trim() || !experienceYears.trim() || !bio.trim()) {
       toast.error("Please fill in all required fields.");
       return;
     }
     setIsSaving(true);
     try {
       await patchArtisanOnboardingApi({
-        fullName,
-        bio,
-        yearsExperience: parseInt(experienceYears) || 0,
+        fullName: fullName.trim(),
+        bio: bio.trim(),
+        yearsExperience: parseInt(experienceYears, 10) || 0,
       });
-    } catch (err: any) {
-      console.debug("Saved step 1 locally", err);
+      setCurrentStep(2);
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      toast.error(err instanceof Error ? err.message : "Failed to save details. Please try again.");
     } finally {
       setIsSaving(false);
-      setCurrentStep(2);
     }
   };
 
   const handleStep2Continue = async () => {
+    if (identityAlreadySaved && !ninNumber.trim() && !govIdMediaId && !selfieMediaId) {
+      setCurrentStep(3);
+      return;
+    }
+
     let hasError = false;
     if (!ninNumber.trim() || ninNumber.length < 11) {
       setNinError("Enter your NIN to finish the identity check.");
@@ -308,8 +434,20 @@ export function ArtisanOnboardingFlow({
         nin: ninNumber.trim(),
         identityMediaIds: [govIdMediaId, selfieMediaId],
       });
+      setIdentityAlreadySaved(true);
       setCurrentStep(3);
     } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      if (
+        err instanceof ApiError &&
+        (err.status === 503 || err.code === "ENCRYPTION_UNAVAILABLE")
+      ) {
+        toast.error(
+          "Identity encryption is not configured on the server right now (503). Please contact support or ask the backend team to enable secure storage.",
+          { duration: 6000 }
+        );
+        return;
+      }
       const msg = err instanceof Error ? err.message : "Failed to submit identity check.";
       toast.error(msg);
     } finally {
@@ -329,15 +467,16 @@ export function ArtisanOnboardingFlow({
     setIsSaving(true);
     try {
       await patchArtisanOnboardingApi({
-        area: baseLocation,
-        radiusKm: parseInt(travelDistance) || 10,
+        area: baseLocation.trim(),
+        radiusKm: parseInt(travelDistance, 10) || 10,
         tradeIds: selectedTrades,
       });
-    } catch (err: any) {
-      console.debug("Saved step 3 locally", err);
+      setCurrentStep(4);
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      toast.error(err instanceof Error ? err.message : "Failed to save service area.");
     } finally {
       setIsSaving(false);
-      setCurrentStep(4);
     }
   };
 
@@ -347,17 +486,18 @@ export function ArtisanOnboardingFlow({
       const servicesPayload = pricingRanges.map((p, idx) => ({
         serviceId: `svc-${idx}`,
         description: p.service,
-        minimum: nairaToKobo(parseInt(p.min.replace(/,/g, "")) || 0),
-        maximum: nairaToKobo(parseInt(p.max.replace(/,/g, "")) || 0),
+        minimum: nairaToKobo(parseInt(p.min.replace(/,/g, ""), 10) || 0),
+        maximum: nairaToKobo(parseInt(p.max.replace(/,/g, ""), 10) || 0),
       }));
       await patchArtisanOnboardingApi({
         services: servicesPayload,
       });
-    } catch (err: any) {
-      console.debug("Saved step 4 locally", err);
+      setCurrentStep(5);
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      toast.error(err instanceof Error ? err.message : "Failed to save pricing.");
     } finally {
       setIsSaving(false);
-      setCurrentStep(5);
     }
   };
 
@@ -371,10 +511,11 @@ export function ArtisanOnboardingFlow({
       await submitArtisanOnboardingApi();
       toast.success("Identity & application submitted for verification review!");
       onCompleteVerification();
-    } catch (err: any) {
-      toast.error(err?.message || "Could not submit onboarding application. Please try again.");
-      // If mock mode or API is offline, still advance
-      onCompleteVerification();
+    } catch (err: unknown) {
+      if (isUnauthorizedError(err)) return;
+      toast.error(
+        err instanceof Error ? err.message : "Could not submit onboarding application. Please try again."
+      );
     } finally {
       setIsSaving(false);
     }
@@ -558,9 +699,10 @@ export function ArtisanOnboardingFlow({
                 type="number"
                 value={experienceYears}
                 onChange={(e) => setExperienceYears(e.target.value)}
-                min="1"
+                placeholder="e.g. 5"
+                min="0"
                 max="50"
-                className="w-full px-4 py-3 rounded-xl border border-neutral-200 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#001B40] transition-all"
+                className="w-full px-4 py-3 rounded-xl border border-neutral-200 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#001B40] transition-all"
               />
               <p className="text-[11px] text-neutral-500 mt-1.5">
                 Whole years working in your trade.
@@ -576,7 +718,8 @@ export function ArtisanOnboardingFlow({
                 rows={4}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-neutral-200 text-xs sm:text-sm text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#001B40] transition-all leading-relaxed resize-none"
+                placeholder="Describe what you specialize in, the areas you cover, and how you work..."
+                className="w-full px-4 py-3 rounded-xl border border-neutral-200 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-[#001B40] transition-all leading-relaxed resize-none"
               />
               <p className="text-[11px] text-neutral-500 mt-1.5">
                 What you specialize in, the areas you cover, and how you work.
@@ -708,60 +851,184 @@ export function ArtisanOnboardingFlow({
               </div>
 
               {/* Row 2: Liveness selfie */}
-              <div className={`p-4 rounded-2xl border flex items-center justify-between transition-colors ${
+              <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
                 hasLiveness ? "border-emerald-200 bg-emerald-50/20" : "border-neutral-200 bg-white"
               }`}>
                 <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                    hasLiveness ? "bg-emerald-100 text-emerald-700" : "bg-neutral-100 text-neutral-600"
-                  }`}>
-                    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-                      <circle cx="12" cy="13" r="4" />
-                    </svg>
-                  </div>
+                  {selfiePreviewUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={selfiePreviewUrl}
+                      alt="Selfie preview"
+                      className="w-10 h-10 rounded-xl object-cover border border-emerald-200 shrink-0"
+                    />
+                  ) : (
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                      hasLiveness ? "bg-emerald-100 text-emerald-700" : "bg-neutral-100 text-neutral-600"
+                    }`}>
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                        <circle cx="12" cy="13" r="4" />
+                      </svg>
+                    </div>
+                  )}
                   <div>
                     <h4 className="text-xs sm:text-sm font-bold text-[#0F1115]">
                       Liveness selfie
                     </h4>
                     <p className="text-[11px] text-neutral-500">
-                      Upload a clear selfie photo
+                      Take a selfie directly, upload a photo, or reuse your signup photo
                     </p>
                   </div>
                 </div>
 
+                <input
+                  ref={selfieUploadInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleUploadIdentityMedia(file, "selfie");
+                    e.target.value = "";
+                  }}
+                />
+                <input
+                  ref={selfieCaptureFallbackRef}
+                  type="file"
+                  accept="image/*"
+                  capture="user"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void handleUploadIdentityMedia(file, "selfie");
+                    e.target.value = "";
+                  }}
+                />
+
                 {hasLiveness ? (
-                  <div className="flex items-center gap-1.5 text-emerald-600 text-xs font-bold">
-                    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                    <span>Verified</span>
-                  </div>
-                ) : (
-                  <>
-                    <input
-                      ref={selfieInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="user"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) void handleUploadIdentityMedia(file, "selfie");
-                        e.target.value = "";
-                      }}
-                    />
+                  <div className="flex items-center gap-3 self-end sm:self-auto">
+                    <div className="flex items-center gap-1.5 text-emerald-600 text-xs font-bold">
+                      <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
+                        <polyline points="20 6 9 17 4 12" />
+                      </svg>
+                      <span>Verified</span>
+                    </div>
                     <button
                       type="button"
                       disabled={isUploadingSelfie}
-                      onClick={() => selfieInputRef.current?.click()}
-                      className="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-[#001B40] hover:bg-neutral-50 transition-colors cursor-pointer"
+                      onClick={() => {
+                        setSelfieMediaId(null);
+                        setSelfiePreviewUrl(null);
+                        setIdentityAlreadySaved(false);
+                      }}
+                      className="text-[11px] font-semibold text-neutral-500 hover:text-[#001B40] underline cursor-pointer"
                     >
-                      {isUploadingSelfie ? "Uploading..." : "Upload"}
+                      Change
                     </button>
-                  </>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+                    {user?.avatarUrl && (
+                      <button
+                        type="button"
+                        disabled={isUploadingSelfie}
+                        onClick={handleUseSignupPhoto}
+                        className="px-3 py-2 rounded-xl border border-[#001B40]/30 bg-blue-50/40 text-xs font-bold text-[#001B40] hover:bg-blue-50 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        Use signup photo
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isUploadingSelfie}
+                      onClick={handleOpenCamera}
+                      className="px-3 py-2 rounded-xl bg-[#001B40] text-xs font-bold text-white hover:bg-[#074292] transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {isUploadingSelfie ? "Uploading..." : "Take selfie"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isUploadingSelfie}
+                      onClick={() => selfieUploadInputRef.current?.click()}
+                      className="px-3 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-[#001B40] hover:bg-neutral-50 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      Upload
+                    </button>
+                  </div>
                 )}
               </div>
+
+              {/* Camera Selfie Modal */}
+              {isCameraOpen && (
+                <div className="fixed inset-0 z-50 bg-neutral-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+                  <div className="bg-white rounded-3xl p-5 sm:p-6 w-full max-w-md shadow-xl border border-neutral-200 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-sm font-heading font-bold text-[#001B40]">
+                        Take a live selfie
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          stopCameraStream();
+                          setIsCameraOpen(false);
+                        }}
+                        className="text-xs font-semibold text-neutral-500 hover:text-neutral-900 cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    </div>
+
+                    {cameraError ? (
+                      <div className="p-4 rounded-2xl bg-red-50 text-xs text-red-700 space-y-3">
+                        <p>{cameraError}</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            stopCameraStream();
+                            setIsCameraOpen(false);
+                            selfieUploadInputRef.current?.click();
+                          }}
+                          className="px-4 py-2 rounded-xl bg-[#001B40] text-white font-bold cursor-pointer"
+                        >
+                          Upload photo instead
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="relative aspect-4/3 rounded-2xl overflow-hidden bg-black">
+                          <video
+                            ref={videoRef}
+                            autoPlay
+                            playsInline
+                            muted
+                            className="w-full h-full object-cover -scale-x-100"
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              stopCameraStream();
+                              setIsCameraOpen(false);
+                            }}
+                            className="px-4 py-2.5 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCaptureSelfie}
+                            className="px-5 py-2.5 rounded-xl bg-[#001B40] hover:bg-[#074292] text-xs font-bold text-white cursor-pointer"
+                          >
+                            Capture &amp; upload
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {identityIncompleteError && (!hasGovId || !hasLiveness) && (
@@ -1020,10 +1287,22 @@ export function ArtisanOnboardingFlow({
               ))}
 
               {/* Add Photo Button / Tile */}
+              <input
+                ref={portfolioInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) void handleUploadPortfolioPhoto(file);
+                  e.target.value = "";
+                }}
+              />
               <button
                 type="button"
-                onClick={handleAddSamplePhoto}
-                className="aspect-4/3 rounded-2xl border-2 border-dashed border-neutral-300 hover:border-[#001B40] bg-neutral-50 hover:bg-neutral-100/70 transition-all flex flex-col items-center justify-center p-4 text-center cursor-pointer group"
+                disabled={isUploadingPortfolio}
+                onClick={() => portfolioInputRef.current?.click()}
+                className="aspect-4/3 rounded-2xl border-2 border-dashed border-neutral-300 hover:border-[#001B40] bg-neutral-50 hover:bg-neutral-100/70 transition-all flex flex-col items-center justify-center p-4 text-center cursor-pointer group disabled:opacity-60"
               >
                 <div className="w-8 h-8 rounded-full bg-white shadow-2xs flex items-center justify-center text-neutral-500 group-hover:text-[#001B40] mb-2 transition-colors">
                   <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -1032,7 +1311,7 @@ export function ArtisanOnboardingFlow({
                   </svg>
                 </div>
                 <span className="text-xs font-bold text-[#001B40]">
-                  + Add photo
+                  {isUploadingPortfolio ? "Uploading..." : "+ Add photo"}
                 </span>
                 <span className="text-[10px] text-neutral-400 mt-1">
                   JPG or PNG up to 10 MB

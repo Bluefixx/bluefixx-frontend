@@ -186,6 +186,7 @@ function ArtisanHomeViewContent({
     initialVerificationState
   );
   const [dismissJustVerifiedBanner, setDismissJustVerifiedBanner] = useState(false);
+  const [hasExitedOnboarding, setHasExitedOnboarding] = useState(false);
 
   // Availability toggle
   const [isAvailable, setIsAvailable] = useState(true);
@@ -260,9 +261,15 @@ function ArtisanHomeViewContent({
             setVerificationState("in_review");
           } else if (res.profile.approval === "DRAFT" || res.profile.approval === "REJECTED") {
             setVerificationState("not_verified");
+            if (!urlView && !hasExitedOnboarding) {
+              setCurrentView("verification");
+            }
           }
         } else {
           setVerificationState("not_verified");
+          if (!urlView && !hasExitedOnboarding) {
+            setCurrentView("verification");
+          }
         }
       })
       .catch((err) => {
@@ -505,7 +512,10 @@ function ArtisanHomeViewContent({
   if (currentView === "verification") {
     return (
       <ArtisanOnboardingFlow
-        onBackToDashboard={() => setCurrentView("dashboard")}
+        onBackToDashboard={() => {
+          setHasExitedOnboarding(true);
+          setCurrentView("dashboard");
+        }}
         onCompleteVerification={() => {
           setVerificationState("in_review");
           setCurrentView("dashboard");

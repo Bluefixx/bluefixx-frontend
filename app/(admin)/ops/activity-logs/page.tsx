@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsActivityLogsView } from "@/features/admin/components/OpsActivityLogsView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Activity Logs & Audit Trail · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsActivityLogsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading immutable activity audit logs...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsActivityLogsView />
     </Suspense>
   );

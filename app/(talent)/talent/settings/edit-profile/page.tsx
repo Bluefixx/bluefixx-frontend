@@ -3,6 +3,7 @@
 import React, { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { TalentEditProfileView } from "@/features/dashboard/components/talent/TalentEditProfileView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentEditProfileContent() {
   const router = useRouter();
@@ -20,13 +21,7 @@ function TalentEditProfileContent() {
 
 export default function TalentEditProfilePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="max-w-4xl mx-auto py-12 text-center text-xs text-neutral-400 font-sans">
-          Loading profile...
-        </div>
-      }
-    >
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentEditProfileContent />
     </Suspense>
   );

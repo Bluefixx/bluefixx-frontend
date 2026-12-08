@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import toast from "react-hot-toast";
 import { AdminUser, AdminUserDocument } from "../types";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { OpsWalletAdjustmentModal } from "./OpsWalletAdjustmentModal";
 import { OpsSecurityPinModal } from "./OpsSecurityPinModal";
 import {
@@ -627,9 +628,7 @@ export function OpsUserProfileDrawer({
                   <h4 className="font-heading font-bold text-xs uppercase text-neutral-500 tracking-wider">
                     Verification Documents
                   </h4>
-                  {isLoadingIdentity && (
-                    <span className="text-[10px] text-neutral-400 animate-pulse">Loading identity vault...</span>
-                  )}
+                  {isLoadingIdentity && <BluefixxLoader size="sm" compact />}
                 </div>
                 {(() => {
                   const effectiveDocs: AdminUserDocument[] = [

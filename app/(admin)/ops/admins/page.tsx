@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsAdminsView } from "@/features/admin/components/OpsAdminsView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Administrators & Roles · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsAdminsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading administrators directory...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsAdminsView />
     </Suspense>
   );

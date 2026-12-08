@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsTalentsView } from "@/features/admin/components/OpsTalentsView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Talents & Apprenticeship · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsTalentsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading talents &amp; apprenticeship workspace...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsTalentsView />
     </Suspense>
   );

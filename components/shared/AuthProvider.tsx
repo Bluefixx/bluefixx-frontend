@@ -159,9 +159,9 @@ export default function AuthProvider({ children }: AuthProviderProps) {
       if (typeof window !== "undefined") {
         if (resolved) {
           localStorage.setItem("bluefixx_user", JSON.stringify(resolved));
-          if (resolved.role) {
-            setCookie("bluefixx_active_role", resolved.role.toLowerCase(), 7);
-          }
+          // NOTE: Never write the active-role cookie here. `user.role` is the
+          // account's primary backend role (e.g. "artisan") and would clobber an
+          // explicit role switch. The active role is owned by `setActiveRole`.
         } else {
           localStorage.removeItem("bluefixx_user");
           deleteCookie("bluefixx_active_role");

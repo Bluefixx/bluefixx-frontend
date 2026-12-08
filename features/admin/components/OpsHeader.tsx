@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/lib/stores/auth-store";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   getAdminDashboardOverviewApi,
   BackendDashboardOverviewResponse,
@@ -340,7 +341,9 @@ export function OpsHeader({ onOpenMobileMenu }: OpsHeaderProps) {
 
               <div className="space-y-2 max-h-72 overflow-y-auto">
                 {isLoadingNotifs ? (
-                  <div className="py-6 text-center text-xs text-neutral-400">Loading alerts...</div>
+                  <div className="py-4">
+                    <BluefixxLoader size="sm" compact />
+                  </div>
                 ) : notificationItems.length === 0 ? (
                   <div className="py-8 text-center text-xs text-neutral-400">
                     <div className="text-2xl mb-1">🎉</div>

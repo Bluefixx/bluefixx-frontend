@@ -387,7 +387,11 @@ export default function DashboardHeader({
                   setIsRoleMenuOpen(false);
                   const { redirectPath } = await switchRole("customer");
                   toast.success("Switched to Customer view");
-                  router.push(redirectPath);
+                  if (typeof window !== "undefined") {
+                    window.location.assign(redirectPath);
+                  } else {
+                    router.push(redirectPath);
+                  }
                 }}
                 className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${activeRole === "customer"
                     ? "bg-[#001B40] text-white font-bold"
@@ -408,7 +412,11 @@ export default function DashboardHeader({
                   } else {
                     toast.success("Switched to Artisan view");
                   }
-                  router.push(redirectPath);
+                  if (typeof window !== "undefined") {
+                    window.location.assign(redirectPath);
+                  } else {
+                    router.push(redirectPath);
+                  }
                 }}
                 className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${activeRole === "artisan"
                     ? "bg-[#001B40] text-white font-bold"
@@ -429,7 +437,11 @@ export default function DashboardHeader({
                   } else {
                     toast.success("Switched to Talent view");
                   }
-                  router.push(redirectPath);
+                  if (typeof window !== "undefined") {
+                    window.location.assign(redirectPath);
+                  } else {
+                    router.push(redirectPath);
+                  }
                 }}
                 className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${activeRole === "apprentice"
                     ? "bg-[#001B40] text-white font-bold"

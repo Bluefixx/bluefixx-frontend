@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsNotificationsView } from "@/features/admin/components/OpsNotificationsView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Broadcast Notifications · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsNotificationsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading broadcast notification console...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsNotificationsView />
     </Suspense>
   );

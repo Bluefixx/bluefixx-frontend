@@ -14,6 +14,7 @@ import WarrantyClaimView from "@/features/dashboard/components/WarrantyClaimView
 import WarrantyClaimSentView from "@/features/dashboard/components/WarrantyClaimSentView";
 import { getBookingsApi, getJobsApi } from "@/lib/api";
 import { Booking } from "@/types/customer";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function BookingsPageContent() {
   const router = useRouter();
@@ -405,13 +406,7 @@ function BookingsPageContent() {
 
 export default function BookingsPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-neutral-400 font-sans">
-          Loading bookings...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<BluefixxLoader />}>
       <BookingsPageContent />
     </React.Suspense>
   );

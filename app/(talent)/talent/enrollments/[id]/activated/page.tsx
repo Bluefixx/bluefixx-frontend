@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { TalentApprenticeshipActivatedView } from "@/features/dashboard/components/talent/TalentApprenticeshipActivatedView";
 import { getTalentEnrollmentByIdApi } from "@/lib/api/talent";
 import { formatNaira } from "@/lib/utils/currency";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentApprenticeshipActivatedPageContent() {
   const router = useRouter();
@@ -51,7 +52,7 @@ function TalentApprenticeshipActivatedPageContent() {
 
 export default function TalentApprenticeshipActivatedPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentApprenticeshipActivatedPageContent />
     </Suspense>
   );

@@ -6,6 +6,7 @@ import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
 import { useAuth } from "@/lib/stores/auth-store";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { createJobApi, createSavedAddressApi, getCatalogApi, getSavedAddressesApi, uploadMediaFile } from "@/lib/api";
 import { getCurrentAddressFromGps } from "@/lib/geolocation";
 import { UrgencyLevel } from "@/types/customer";
@@ -104,6 +105,36 @@ export default function PostJobWizard() {
   const selectedService =
     realServices.find((s) => s.id === selectedServiceId) ||
     realServices[0] || { id: "", name: "Service", tradeName: "", categoryName: "Services" };
+
+  // Preferred-time values used by the review summary (always reflects user input)
+  const customTimeTrimmed = customTime.trim();
+  const preferredDateLabel = customTimeTrimmed
+    ? "As requested"
+    : selectedTimeSlot.split(" ")[0] || "Today";
+  const preferredTimeLabel = customTimeTrimmed
+    ? customTimeTrimmed
+    : selectedTimeSlot.split(" ").slice(1).join(" ") || "Flexible";
+
+  // Required-field validation for each wizard step. The Continue button is
+  // disabled until the step's required inputs are provided.
+  const isStepValid = (step: number): boolean => {
+    switch (step) {
+      case 1:
+        return !isLoadingCatalog && realServices.length > 0 && Boolean(selectedService.id);
+      case 2:
+        return selectedTask.trim().length > 0 && description.trim().length >= 10;
+      case 3:
+        return true; // Photos and voice note are optional
+      case 4:
+        return Boolean(selectedBudgetOption) || customBudget.trim().length > 0;
+      case 5:
+        return Boolean(selectedAddressId);
+      case 6:
+        return Boolean(selectedTimeSlot) || customTimeTrimmed.length > 0;
+      default:
+        return true;
+    }
+  };
 
   const extractCatalogServices = (
     data: unknown
@@ -212,8 +243,20 @@ export default function PostJobWizard() {
   // NAVIGATION HANDLERS
   // ════════════════════════════════════════════════════════════
   const handleNext = async () => {
-    if (currentStep === 2 && description.trim().length < 10) {
-      toast.error("Please describe the job in at least 10 characters.");
+    if (!isStepValid(currentStep)) {
+      if (currentStep === 1) {
+        toast.error("Please choose a service to continue.");
+      } else if (currentStep === 2) {
+        toast.error(
+          selectedTask.trim().length === 0
+            ? "Please choose what you need done."
+            : "Please describe the job in at least 10 characters."
+        );
+      } else if (currentStep === 5) {
+        toast.error("Please choose or add a job address.");
+      } else {
+        toast.error("Please complete the required fields to continue.");
+      }
       return;
     }
     if (currentStep === 7) {
@@ -709,8 +752,8 @@ export default function PostJobWizard() {
 
           {/* Live Catalog Categories & Services from Backend */}
           {isLoadingCatalog ? (
-            <div className="bg-white rounded-2xl p-8 border border-neutral-200/80 text-center text-sm text-neutral-500">
-              Loading services from catalog...
+            <div className="bg-white rounded-2xl border border-neutral-200/80">
+              <BluefixxLoader />
             </div>
           ) : realServices.length === 0 ? (
             <div className="bg-white rounded-2xl p-8 border border-neutral-200/80 text-center text-sm text-neutral-500">
@@ -792,7 +835,12 @@ export default function PostJobWizard() {
             <button
               type="button"
               onClick={handleNext}
-              className="px-7 py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer w-fit"
+              disabled={!isStepValid(currentStep)}
+              className={`px-7 py-3 rounded-xl text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all w-fit ${
+                isStepValid(currentStep)
+                  ? "bg-[#001B40] hover:bg-[#052F5F] cursor-pointer"
+                  : "bg-neutral-300 cursor-not-allowed"
+              }`}
             >
               Continue →
             </button>
@@ -953,7 +1001,12 @@ export default function PostJobWizard() {
             <button
               type="button"
               onClick={handleNext}
-              className="px-6 py-2.5 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+              disabled={!isStepValid(currentStep)}
+              className={`px-6 py-2.5 rounded-xl text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all ${
+                isStepValid(currentStep)
+                  ? "bg-[#001B40] hover:bg-[#052F5F] cursor-pointer"
+                  : "bg-neutral-300 cursor-not-allowed"
+              }`}
             >
               Continue →
             </button>
@@ -1154,7 +1207,12 @@ export default function PostJobWizard() {
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="px-7 py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+                  disabled={!isStepValid(currentStep)}
+                  className={`px-7 py-3 rounded-xl text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all ${
+                    isStepValid(currentStep)
+                      ? "bg-[#001B40] hover:bg-[#052F5F] cursor-pointer"
+                      : "bg-neutral-300 cursor-not-allowed"
+                  }`}
                 >
                   Continue →
                 </button>
@@ -1396,7 +1454,12 @@ export default function PostJobWizard() {
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="px-7 py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+                  disabled={!isStepValid(currentStep)}
+                  className={`px-7 py-3 rounded-xl text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all ${
+                    isStepValid(currentStep)
+                      ? "bg-[#001B40] hover:bg-[#052F5F] cursor-pointer"
+                      : "bg-neutral-300 cursor-not-allowed"
+                  }`}
                 >
                   Continue →
                 </button>
@@ -1672,7 +1735,12 @@ export default function PostJobWizard() {
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="px-7 py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+                  disabled={!isStepValid(currentStep)}
+                  className={`px-7 py-3 rounded-xl text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all ${
+                    isStepValid(currentStep)
+                      ? "bg-[#001B40] hover:bg-[#052F5F] cursor-pointer"
+                      : "bg-neutral-300 cursor-not-allowed"
+                  }`}
                 >
                   Continue →
                 </button>
@@ -1837,7 +1905,12 @@ export default function PostJobWizard() {
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="px-7 py-3 rounded-xl bg-[#001B40] hover:bg-[#052F5F] text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all cursor-pointer"
+                  disabled={!isStepValid(currentStep)}
+                  className={`px-7 py-3 rounded-xl text-white font-sans font-semibold text-xs sm:text-sm shadow-xs transition-all ${
+                    isStepValid(currentStep)
+                      ? "bg-[#001B40] hover:bg-[#052F5F] cursor-pointer"
+                      : "bg-neutral-300 cursor-not-allowed"
+                  }`}
                 >
                   Continue →
                 </button>
@@ -1936,7 +2009,7 @@ export default function PostJobWizard() {
                     </div>
                     <div>
                       <span className="text-neutral-400 block mt-2">Service</span>
-                      <span className="font-semibold text-neutral-800">{selectedService.name} → Leak repair</span>
+                      <span className="font-semibold text-neutral-800">{selectedService.name}</span>
                     </div>
                     <div>
                       <span className="text-neutral-400 block mt-2">Description</span>
@@ -1971,11 +2044,11 @@ export default function PostJobWizard() {
                     <div className="grid grid-cols-3 gap-2 pt-1">
                       <div>
                         <span className="text-neutral-400 block">Date</span>
-                        <span className="font-bold text-neutral-800">Tomorrow · Sat 23 Aug</span>
+                        <span className="font-bold text-neutral-800">{preferredDateLabel}</span>
                       </div>
                       <div>
                         <span className="text-neutral-400 block">Time</span>
-                        <span className="font-bold text-neutral-800">{selectedTimeSlot.split(" ")[1] || "Morning · 8am – 12pm"}</span>
+                        <span className="font-bold text-neutral-800 break-words">{preferredTimeLabel}</span>
                       </div>
                       <div>
                         <span className="text-neutral-400 block">Urgency</span>

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { formatNaira } from "@/lib/utils/currency";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { AdminReferralItem, ReferralFraudRules } from "../types";
 import {
   AdminReferralSummary,
@@ -409,8 +410,8 @@ export function OpsReferralsView() {
             <tbody className="divide-y divide-neutral-100">
               {list.isLoading && (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-neutral-500">
-                    Loading referrals…
+                  <td colSpan={8} className="py-4">
+                    <BluefixxLoader size="sm" />
                   </td>
                 </tr>
               )}

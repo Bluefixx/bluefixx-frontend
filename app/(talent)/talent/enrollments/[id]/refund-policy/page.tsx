@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { TalentRefundPolicyView } from "@/features/dashboard/components/talent/TalentRefundPolicyView";
 import { getTalentEnrollmentByIdApi } from "@/lib/api/talent";
 import { formatNaira } from "@/lib/utils/currency";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentRefundPolicyPageContent() {
   const router = useRouter();
@@ -47,7 +48,7 @@ function TalentRefundPolicyPageContent() {
 
 export default function TalentRefundPolicyPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentRefundPolicyPageContent />
     </Suspense>
   );

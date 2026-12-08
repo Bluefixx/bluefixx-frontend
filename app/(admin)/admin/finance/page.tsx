@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import toast from "react-hot-toast";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   AdminBankAccount,
   AdminRefund,
@@ -171,7 +172,7 @@ export default function AdminFinancePage() {
       </div>
 
       {loading ? (
-        <div className="py-12 text-center text-sm text-neutral-500">Loading finance queue...</div>
+        <BluefixxLoader />
       ) : tab === "withdrawals" ? (
         <div className="space-y-3">
           {withdrawals.length === 0 && (

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { AdminDispute, DisputeEvidenceAttachment, DisputeParty } from "../types";
 import { getAdminAccountsApi, BackendAdminAccountItem } from "@/lib/api/admin-users";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 // ==========================================
 // 1. Resolve Dispute Modal
@@ -1101,7 +1102,9 @@ export function OpsDisputeAssignModal({
 
         <div className="max-h-64 overflow-y-auto scrollbar-thin border border-neutral-100 rounded-xl divide-y divide-neutral-100">
           {isLoading ? (
-            <p className="text-center text-neutral-400 text-xs py-6">Loading administrators...</p>
+            <div className="py-6">
+              <BluefixxLoader size="sm" compact />
+            </div>
           ) : error ? (
             <p className="text-center text-red-600 text-xs py-6">{error}</p>
           ) : filtered.length === 0 ? (

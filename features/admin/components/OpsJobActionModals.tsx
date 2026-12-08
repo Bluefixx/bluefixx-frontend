@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AdminJob } from "../types";
 import toast from "react-hot-toast";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 // ==========================================
 // Force Escrow Release Modal
@@ -344,7 +345,9 @@ export function OpsReassignWorkerModal({ job, isOpen, onClose, onConfirm }: Reas
               Select Verified Replacement Artisan {job.trade ? `in ${job.trade}` : ""} *
             </label>
             {isLoadingArtisans ? (
-              <div className="p-4 text-center text-xs text-neutral-400">Loading active artisans...</div>
+              <div className="py-4">
+                <BluefixxLoader size="sm" compact />
+              </div>
             ) : artisanList.length > 0 ? (
               <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                 {artisanList.map((w) => (

@@ -4,6 +4,7 @@ import React, { useEffect, useState, Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { TalentApplicationSentView } from "@/features/dashboard/components/talent/TalentApplicationSentView";
 import { getTalentProgramByIdApi } from "@/lib/api/talent";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentApplicationSentContent() {
   const router = useRouter();
@@ -53,7 +54,7 @@ function TalentApplicationSentContent() {
 
 export default function TalentApplicationSentPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading confirmation...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentApplicationSentContent />
     </Suspense>
   );

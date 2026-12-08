@@ -67,7 +67,14 @@ export default function UserRoleSwitcherModal({
         );
       }
       onClose();
-      router.push(redirectPath);
+      // Hard navigation guarantees middleware re-reads the freshly written
+      // role cookie and bypasses any stale prefetched/RSC entry for the
+      // previous role's dashboard (which caused the sidebar/content mismatch).
+      if (typeof window !== "undefined") {
+        window.location.assign(redirectPath);
+      } else {
+        router.push(redirectPath);
+      }
     } finally {
       setSwitchingTo(null);
     }

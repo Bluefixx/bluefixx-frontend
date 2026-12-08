@@ -6,6 +6,7 @@ import { AdminAuditLog } from "../types";
 import { OpsDropdown, OpsDropdownOption } from "./OpsDropdown";
 import { OpsActivityLogDetailDrawer } from "./OpsActivityLogDetailDrawer";
 import { usePagedList } from "../hooks/usePagedList";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   getAdminAuditsApi,
   exportAdminAuditsApi,
@@ -301,8 +302,8 @@ export function OpsActivityLogsView() {
             <tbody className="divide-y divide-neutral-100">
               {isLoading && (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-neutral-400">
-                    Loading immutable audit records…
+                  <td colSpan={6} className="py-4">
+                    <BluefixxLoader size="sm" />
                   </td>
                 </tr>
               )}

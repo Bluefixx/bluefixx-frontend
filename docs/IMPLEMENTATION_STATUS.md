@@ -2,11 +2,16 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-11-29 (Merged Live GPS Tracking PR & InDrive-Style Negotiation UX Enhancements)*
+*Last updated: 2026-12-08 (Role-switch routing fix, branded loader rollout & Post-a-Job gating)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Role-Switch Routing Fix, Branded Loader Rollout & Post-a-Job Gating (`AuthProvider.tsx`, `app/(artisan)/artisan/page.tsx`, `UserRoleSwitcherModal.tsx`, `DashboardHeader.tsx`, `BluefixxLoader.tsx`, `PostJobWizard.tsx`)**:
+  - **Artisan → Customer switch**: removed the `bluefixx_active_role` cookie write from `AuthProvider.setUser` (it used the account's primary role and could clobber a switch), removed the forced `setActiveRole("artisan")` on the `/artisan` route, and switched all role-switch flows to a hard `window.location.assign(redirectPath)` so middleware re-reads the fresh role cookie and stale prefetched redirects cannot replay. Sidebar and dashboard content now change together.
+  - **Branded loader everywhere**: `BluefixxLoader` now replaces "Loading..." text across customer, artisan, talent and ops `Suspense` fallbacks and async views. Added a `compact` prop for inline/drawer usage. Pagination "Loading more..." and the admin role `<option>` remain text micro-states.
+  - **Post a Job wizard**: added `isStepValid(step)` gating on Continue (Step 1 service loaded, Step 2 task + ≥10-char description, Step 5 address), guard toasts in `handleNext`, and a dynamic review summary that reflects the chosen/typed preferred date and time (e.g. "anytime between 12 noon and 5PM"). Removed the hardcoded `→ Leak repair` review suffix.
+  - `npx tsc --noEmit` verified **0 errors**.
 - [x] **Live GPS Tracking PR Merge & InDrive-Style Negotiation UX Enhancements (`origin/feat-live-gps-tracking`, `BookingLiveTracker.tsx`, `LiveNegotiationPanel.tsx`, `JobProgressTrackerView.tsx`, `ArtisanActiveJobDetailView.tsx`, `CompareQuotesView.tsx`, `messages/page.tsx`)**:
   - **Live GPS Tracking Merged**: Merged `origin/feat-live-gps-tracking` into `main`. Added `BookingLiveTracker.tsx` (Google Maps JS API + satellite view + Leaflet/OpenStreetMap fallback, live distance/traffic ETA, artisan `I'm On The Way` / `Mark as Arrived` controls, Google Maps navigation intent deep-link, and customer exact GPS toggle). Mounted in `JobProgressTrackerView.tsx` and `ArtisanActiveJobDetailView.tsx`. Installed `leaflet` & `@types/leaflet`.
   - **InDrive-Style Live Price Negotiation Enhancements**:

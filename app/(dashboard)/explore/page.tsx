@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import BrowseServicesView from "@/features/dashboard/components/BrowseServicesView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Explore & Browse Services | BlueFixx Marketplace",
@@ -8,13 +9,7 @@ export const metadata = {
 
 export default function ExplorePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-neutral-400">
-          Loading services...
-        </div>
-      }
-    >
+    <Suspense fallback={<BluefixxLoader />}>
       <BrowseServicesView />
     </Suspense>
   );

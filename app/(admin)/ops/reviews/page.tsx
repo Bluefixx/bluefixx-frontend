@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsReviewsView } from "@/features/admin/components/OpsReviewsView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Reviews and Ratings · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsReviewsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading reviews moderation queue...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsReviewsView />
     </Suspense>
   );

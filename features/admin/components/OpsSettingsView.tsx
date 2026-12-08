@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminPlatformSettings } from "../types";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   AdminSettingsTab,
   getAdminSettingsApi,
@@ -161,9 +162,7 @@ export function OpsSettingsView() {
         </div>
       )}
 
-      {isLoading && !settings && (
-        <div className="py-16 text-center text-sm text-neutral-400">Loading platform settings…</div>
-      )}
+      {isLoading && !settings && <BluefixxLoader />}
 
       {settings && (
         <>

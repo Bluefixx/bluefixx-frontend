@@ -65,6 +65,18 @@ This document tracks all reusable UI components implemented in `bluefixx-fronten
   - Extends standard `React.HTMLAttributes<HTMLSpanElement>`
 - **Used In**: Shared UI components
 
+### `BluefixxLoader`
+- **File**: `components/ui/BluefixxLoader.tsx`
+- **Category**: Primitive
+- **Purpose**: Branded loading indicator that animates the 4-block BlueFixx logo SVG mark in a clockwise draw-and-fill sequence (respecting `prefers-reduced-motion`).
+- **Props**:
+  - `label?: string`
+  - `fullScreen?: boolean`
+  - `size?: "sm" | "md" | "lg"` (default: `"md"`)
+  - `compact?: boolean` (removes default vertical padding for inline/drawer contexts)
+  - `className?: string`
+- **Used In**: Dashboard/Artisan/Talent/Ops layout auth guards, page `Suspense` fallbacks, and async data views
+
 ---
 
 ## 2. Feedback Components (`components/feedback/`)

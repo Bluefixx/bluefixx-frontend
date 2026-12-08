@@ -13,6 +13,7 @@ import {
 import { TalentConversation } from "@/types/talent";
 import { getSocket, emitWithAck } from "@/lib/realtime/socket";
 import { uploadMediaFile } from "@/lib/api/media";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 interface MessageItem {
   id: string;
@@ -420,8 +421,8 @@ export function TalentMessagesView({
           {/* Conversations Items */}
           <div className="space-y-2 overflow-y-auto flex-1">
             {isLoadingConversations && (
-              <div className="p-3 text-center text-xs text-neutral-400 bg-neutral-50 rounded-xl">
-                Loading conversations...
+              <div className="bg-neutral-50 rounded-xl">
+                <BluefixxLoader size="sm" />
               </div>
             )}
 
@@ -531,11 +532,7 @@ export function TalentMessagesView({
 
           {/* Chat Messages Body */}
           <div className="p-6 space-y-4 flex-1 overflow-y-auto">
-            {isLoadingMessages && (
-              <div className="py-12 text-center text-xs text-neutral-400">
-                Loading messages...
-              </div>
-            )}
+            {isLoadingMessages && <BluefixxLoader size="sm" />}
 
             {!isLoadingMessages && messagesList.length === 0 && (
               <div className="py-12 text-center text-xs text-neutral-400">

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
 import { getReferralSummaryApi, getReferralHistoryApi, claimReferralRewardApi } from "@/lib/api";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 interface InviteAndEarnViewProps {
   onBack: () => void;
@@ -492,8 +493,8 @@ export function InviteAndEarnView({ onBack }: InviteAndEarnViewProps) {
             <tbody className="divide-y divide-neutral-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-xs text-neutral-400">
-                    Loading your referrals...
+                  <td colSpan={4} className="py-8">
+                    <BluefixxLoader />
                   </td>
                 </tr>
               ) : filteredReferrals.length === 0 ? (

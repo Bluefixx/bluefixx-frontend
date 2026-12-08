@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { AdminTalentApplication, AdminTalentApplicationStatus } from "../types";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   getAdminTrainingApplicationDetailApi,
   reviewAdminTrainingApplicationApi,
@@ -175,9 +176,7 @@ export function OpsTalentApplicationDrawer({
             </div>
           </div>
 
-          {isLoading && (
-            <div className="py-10 text-center text-neutral-400 text-xs">Loading application…</div>
-          )}
+          {isLoading && <BluefixxLoader />}
 
           {loadError && !isLoading && (
             <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs flex items-center justify-between gap-3">

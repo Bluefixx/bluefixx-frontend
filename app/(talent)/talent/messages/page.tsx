@@ -3,6 +3,7 @@
 import React, { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { TalentMessagesView } from "@/features/dashboard/components/talent/TalentMessagesView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentMessagesContent() {
   const router = useRouter();
@@ -21,7 +22,7 @@ function TalentMessagesContent() {
 
 export default function TalentMessagesPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-xs text-neutral-400">Loading messages...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentMessagesContent />
     </Suspense>
   );

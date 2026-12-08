@@ -3,6 +3,7 @@
 import React, { Suspense } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { MasterArtisanProfileView } from "@/features/dashboard/components/talent/MasterArtisanProfileView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentMasterArtisanContent() {
   const router = useRouter();
@@ -23,7 +24,7 @@ function TalentMasterArtisanContent() {
 
 export default function TalentMasterArtisanPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentMasterArtisanContent />
     </Suspense>
   );

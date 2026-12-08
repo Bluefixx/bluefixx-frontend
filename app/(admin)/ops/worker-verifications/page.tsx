@@ -2,16 +2,11 @@
 
 import React from "react";
 import { OpsWorkerVerificationsView } from "@/features/admin/components/OpsWorkerVerificationsView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export default function OpsWorkerVerificationsPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-neutral-400">
-          Loading worker verification queue...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<BluefixxLoader />}>
       <OpsWorkerVerificationsView />
     </React.Suspense>
   );

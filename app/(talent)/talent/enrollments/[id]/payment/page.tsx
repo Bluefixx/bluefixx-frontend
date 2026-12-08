@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { TalentApprenticeshipPaymentView } from "@/features/dashboard/components/talent/TalentApprenticeshipPaymentView";
 import { getTalentEnrollmentByIdApi } from "@/lib/api/talent";
 import { formatNaira } from "@/lib/utils/currency";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentEnrollmentPaymentPageContent() {
   const router = useRouter();
@@ -53,7 +54,7 @@ function TalentEnrollmentPaymentPageContent() {
 
 export default function TalentEnrollmentPaymentPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentEnrollmentPaymentPageContent />
     </Suspense>
   );

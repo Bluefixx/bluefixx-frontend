@@ -7,6 +7,7 @@ import { TalentApplicationDeclinedDetailView } from "@/features/dashboard/compon
 import { getTalentApplicationsApi } from "@/lib/api/talent";
 import { formatNaira } from "@/lib/utils/currency";
 import { TalentApplicationListItem } from "@/types/talent";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 type DetailState = "loading" | "accepted" | "declined" | "redirect";
 
@@ -65,11 +66,7 @@ function TalentApplicationDetailContent() {
   }, [state, router]);
 
   if (state === "loading" || state === "redirect" || !application) {
-    return (
-      <div className="max-w-5xl mx-auto py-12 text-center text-xs text-neutral-400 font-sans">
-        Loading application...
-      </div>
-    );
+    return <BluefixxLoader />;
   }
 
   const programmeTitle = application.program?.title;
@@ -119,13 +116,7 @@ function TalentApplicationDetailContent() {
 
 export default function TalentApplicationDetailPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="max-w-5xl mx-auto py-12 text-center text-xs text-neutral-400 font-sans">
-          Loading application...
-        </div>
-      }
-    >
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentApplicationDetailContent />
     </Suspense>
   );

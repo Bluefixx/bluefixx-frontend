@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import PostJobWizard from "@/features/dashboard/components/PostJobWizard";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const instant = false;
 
@@ -10,13 +11,7 @@ export const metadata = {
 
 export default function PostJobPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-neutral-400">
-          Loading wizard...
-        </div>
-      }
-    >
+    <Suspense fallback={<BluefixxLoader />}>
       <PostJobWizard />
     </Suspense>
   );

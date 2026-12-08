@@ -2,16 +2,11 @@
 
 import React from "react";
 import { OpsUsersView } from "@/features/admin/components/OpsUsersView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export default function OpsUsersPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="py-20 text-center text-neutral-400 animate-pulse text-xs">
-          Loading Users Console...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<BluefixxLoader />}>
       <OpsUsersView />
     </React.Suspense>
   );

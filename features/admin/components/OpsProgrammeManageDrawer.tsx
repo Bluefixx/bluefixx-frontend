@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { formatNaira } from "@/lib/utils/currency";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   AdminApprenticeshipProgramme,
   AdminApprenticeshipProgrammeStatus,
@@ -157,9 +158,7 @@ export function OpsProgrammeManageDrawer({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5 text-xs">
-          {isLoading && (
-            <div className="py-6 text-center text-neutral-400 text-xs">Loading programme…</div>
-          )}
+          {isLoading && <BluefixxLoader size="sm" />}
 
           {loadError && !isLoading && (
             <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs flex items-center justify-between gap-3">

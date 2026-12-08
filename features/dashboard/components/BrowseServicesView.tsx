@@ -133,9 +133,14 @@ export default function BrowseServicesView() {
           Browse services
         </h1>
         <p className="font-sans text-xs sm:text-sm text-neutral-500 mt-1">
-          {isLoading
-            ? "Loading available services catalog..."
-            : `${allServices.length} services · ${apiCategories.length} categories. Find the right professional for the job.`}
+          {isLoading ? (
+            <span
+              aria-label="Loading available services"
+              className="inline-block h-3.5 w-64 max-w-full rounded bg-neutral-200 animate-pulse align-middle"
+            />
+          ) : (
+            `${allServices.length} services · ${apiCategories.length} categories. Find the right professional for the job.`
+          )}
         </p>
       </div>
 

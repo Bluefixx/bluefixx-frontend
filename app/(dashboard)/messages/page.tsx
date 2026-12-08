@@ -13,6 +13,7 @@ import {
   markQuoteMessagesReadApi,
   uploadMediaFile,
 } from "@/lib/api";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import {
   openSupportChatApi,
   getSupportCaseMessagesApi,
@@ -1066,13 +1067,7 @@ function MessagesPageContent() {
 
 export default function MessagesPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="h-[calc(100vh-8rem)] flex items-center justify-center p-8 text-neutral-400 font-sans text-xs">
-          Loading messages...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<BluefixxLoader />}>
       <MessagesPageContent />
     </React.Suspense>
   );

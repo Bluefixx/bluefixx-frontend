@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsContentView } from "@/features/admin/components/OpsContentView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Content & Copy Management · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsContentPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading content management workspace...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsContentView />
     </Suspense>
   );

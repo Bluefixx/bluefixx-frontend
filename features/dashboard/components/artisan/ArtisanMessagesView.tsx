@@ -18,6 +18,7 @@ import {
 } from "@/lib/api/talent";
 import { getSocket, emitWithAck } from "@/lib/realtime/socket";
 import { uploadMediaFile } from "@/lib/api/media";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { getQuoteByIdApi } from "@/lib/api/quotes";
 import {
   openSupportChatApi,
@@ -785,9 +786,7 @@ export function ArtisanMessagesView({ onBackToDashboard: _onBackToDashboard }: A
 
           {/* Conversations */}
           <div className="flex-1 overflow-y-auto divide-y divide-neutral-100">
-            {isLoadingThreads && (
-              <div className="p-4 text-xs text-neutral-400">Loading conversations...</div>
-            )}
+            {isLoadingThreads && <BluefixxLoader size="sm" />}
             {filteredThreads.map((thread) => {
               const isSelected = thread.key === selectedKey;
               const initial = thread.peerName.charAt(0).toUpperCase() || "B";

@@ -10,6 +10,7 @@ import {
 } from "@/lib/api/admin-dashboard";
 import { getAccountProfileApi } from "@/lib/api/account";
 import { AccountProfile } from "@/types/customer";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { koboToNaira } from "@/lib/utils/currency";
 
 const BASE_ATTENTION_ITEMS: AttentionItem[] = [
@@ -445,9 +446,7 @@ export function OpsDashboardView() {
         </div>
       )}
 
-      {isLoading && !data && (
-        <div className="py-16 text-center text-sm text-neutral-400">Loading operations metrics…</div>
-      )}
+      {isLoading && !data && <BluefixxLoader />}
 
       {data && (
         <>

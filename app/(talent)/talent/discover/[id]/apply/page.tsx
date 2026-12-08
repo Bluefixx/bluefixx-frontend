@@ -6,6 +6,7 @@ import { TalentApplicationFormView } from "@/features/dashboard/components/talen
 import { getTalentProgramByIdApi } from "@/lib/api/talent";
 import { TalentProgramQuestion } from "@/types/talent";
 import { formatNaira } from "@/lib/utils/currency";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function TalentApplyContent() {
   const router = useRouter();
@@ -59,7 +60,7 @@ function TalentApplyContent() {
 
 export default function TalentApplyPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading application form...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <TalentApplyContent />
     </Suspense>
   );

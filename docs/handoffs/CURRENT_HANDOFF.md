@@ -1,6 +1,29 @@
 # Current Session Handoff
 
-*Last updated: 2026-11-29 (Merged Live GPS Tracking PR & InDrive-Style Negotiation UX Enhancements)*
+*Last updated: 2026-12-08 (Role-switch routing fix, branded loader rollout & Post-a-Job gating)*
+
+---
+
+## 0. Latest Session — Role-Switch Routing Fix, Branded Loader Rollout & Post-a-Job Gating
+
+### A. Role switch (Artisan → Customer) fixed
+- Root cause: `AuthProvider.setUser` wrote the `bluefixx_active_role` cookie from the account's primary `user.role` inside a state updater, so a later hydration render could clobber an explicit switch. Removed that write; the active role is now owned solely by `setActiveRole`.
+- `app/(artisan)/artisan/page.tsx` no longer forces `setActiveRole("artisan")` on mount (it overwrote a just-completed switch and could keep artisan content rendered).
+- `UserRoleSwitcherModal`, `DashboardHeader`, and the Artisan home "Switch to customer" action now hard-navigate with `window.location.assign(redirectPath)` after `switchRole` (with a `router.push` fallback for SSR). This makes middleware re-read the fresh cookie and prevents a stale prefetched `/dashboard` → `/artisan` redirect from replaying. Sidebar and page content now change together.
+
+### B. Branded loader rollout
+- `BluefixxLoader` now replaces "Loading..." text across customer, artisan, talent and ops route `Suspense` fallbacks and async views (Explore, Post a Job, Bookings, Messages, Talent flows, Ops route pages and drawers).
+- Added a `compact` prop to `BluefixxLoader` for inline/drawer contexts; `docs/COMPONENT_INVENTORY.md` updated.
+- Pagination "Loading more..." button states and the admin role `<option>` remain text (functional micro-states, not page loaders).
+
+### C. Post a Job wizard
+- Added `isStepValid(step)`; Continue is disabled (grey, `cursor-not-allowed`) until required inputs are present: Step 1 catalog service loaded, Step 2 task + ≥10-char description, Step 5 address chosen. Steps 3 (photos/voice), 4 (budget) and 6 (time) are optional/prefilled.
+- Review step reflects the entered schedule: Date shows the selected day or "As requested"; Time shows the full selected slot or the typed custom time (e.g. "anytime between 12 noon and 5PM").
+- Removed the hardcoded `→ Leak repair` suffix on the review service line.
+- `handleNext` guards invalid steps with specific toasts.
+
+### D. Verification
+- `npx tsc --noEmit` → 0 errors.
 
 ---
 

@@ -1,5 +1,6 @@
 import React, { Suspense } from "react";
 import { OpsCategoriesView } from "@/features/admin/components/OpsCategoriesView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 export const metadata = {
   title: "Trades & Categories · Bluefixx Operations",
@@ -8,7 +9,7 @@ export const metadata = {
 
 export default function OpsCategoriesPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-neutral-400 text-xs">Loading trades taxonomy...</div>}>
+    <Suspense fallback={<BluefixxLoader />}>
       <OpsCategoriesView />
     </Suspense>
   );

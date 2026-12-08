@@ -1087,8 +1087,23 @@ function DashboardSidebarContent({
           className="mt-2 p-2.5 rounded-2xl bg-neutral-50/80 hover:bg-neutral-100 border border-neutral-200/60 flex items-center justify-between cursor-pointer transition-colors"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-[#001B40] text-white flex items-center justify-center font-bold text-xs shrink-0">
-              {hasMounted && user?.fullName ? user.fullName[0].toUpperCase() : "D"}
+            <div className="relative w-8 h-8 rounded-full overflow-hidden bg-[#001B40] text-white flex items-center justify-center font-bold text-xs shrink-0">
+              {hasMounted &&
+              user?.avatarUrl &&
+              (user.avatarUrl.startsWith("http") ||
+                user.avatarUrl.startsWith("/") ||
+                user.avatarUrl.startsWith("blob:")) ? (
+                <Image
+                  src={user.avatarUrl}
+                  alt={user.fullName || "User Avatar"}
+                  fill
+                  className="object-cover"
+                />
+              ) : (
+                <span>
+                  {hasMounted && user?.fullName ? user.fullName[0].toUpperCase() : "D"}
+                </span>
+              )}
             </div>
             <div className="min-w-0 text-left">
               <p className="font-sans font-bold text-xs text-[#0F1115] truncate">

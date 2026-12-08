@@ -66,9 +66,9 @@ export default function DashboardHeader({
       description: it.body || it.description || it.title || "",
       time: it.createdAt
         ? new Date(it.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })
+          hour: "2-digit",
+          minute: "2-digit",
+        })
         : "Just now",
       dateGroup: "Today" as const,
       isRead: Boolean(it.read || it.readAt),
@@ -157,7 +157,7 @@ export default function DashboardHeader({
           }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       mounted = false;
@@ -227,130 +227,128 @@ export default function DashboardHeader({
               </svg>
             </div>
 
-          <div>
-            <span className="block font-sans text-[11px] text-neutral-400 font-medium">
-              Your location
-            </span>
-            <div className="flex items-center gap-1 font-sans font-bold text-xs sm:text-sm text-[#0F1115] group-hover:text-[#001B40]">
-              <span className="max-w-[140px] sm:max-w-[180px] truncate">{displayLocation}</span>
-              <svg
-                className="w-3.5 h-3.5 text-neutral-400 group-hover:text-neutral-700 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-              >
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
-            </div>
-          </div>
-        </button>
-
-        {/* Quick Location Dropdown Modal */}
-        {isLocationModalOpen && (
-          <div className="absolute left-0 top-14 w-72 bg-white rounded-2xl shadow-xl border border-neutral-100 p-3 z-50 animate-in fade-in duration-100">
-            <p className="font-bold text-xs text-neutral-800 mb-2 px-1">
-              Select Location
-            </p>
-
-            {savedAddresses.length > 0 && (
-              <div className="space-y-1 mb-2">
-                <p className="text-[10px] uppercase font-bold text-neutral-400 px-1 mb-1">Saved Addresses</p>
-                {savedAddresses.map((addr) => {
-                  const raw = addr as unknown as {
-                    address?: string;
-                    label?: string;
-                    title?: string;
-                    street?: string;
-                    area?: string;
-                    city?: string;
-                  };
-                  const label = raw.label || raw.title || "Address";
-                  const addrLabel =
-                    raw.address ||
-                    [raw.area || raw.street, raw.city].filter(Boolean).join(", ");
-                  const isSelected = locationName === addrLabel || locationName === label;
-                  return (
-                    <button
-                      key={addr.id}
-                      onClick={() => {
-                        setLocationName(addrLabel);
-                        setIsLocationModalOpen(false);
-                        toast.success(`Location set to ${label}`);
-                      }}
-                      className={`w-full text-left px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                        isSelected
-                          ? "bg-blue-50 text-blue-700 font-bold"
-                          : "text-neutral-700 hover:bg-neutral-50"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold">{label}</span>
-                        {addr.isDefault && (
-                          <span className="text-[9px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded font-semibold">
-                            Default
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] text-neutral-500 block truncate">
-                        {addrLabel}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            <div className={`space-y-1 ${savedAddresses.length > 0 ? "pt-2 border-t border-neutral-100" : ""}`}>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const gps = await getCurrentAddressFromGps();
-                    const formatted =
-                      [gps.city, gps.state].filter(Boolean).join(", ") || gps.streetAddress;
-                    if (formatted) {
-                      setLocationName(formatted);
-                      setIsLocationModalOpen(false);
-                      toast.success(`Location updated to ${formatted}`);
-                    }
-                  } catch (err: unknown) {
-                    toast.error(
-                      err instanceof Error ? err.message : "Could not detect current location."
-                    );
-                  }
-                }}
-                className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#001B40] bg-blue-50/70 hover:bg-blue-100/70 transition-colors cursor-pointer mb-1.5"
-              >
-                Use current GPS location
-              </button>
-              <p className="text-[10px] uppercase font-bold text-neutral-400 px-1 mb-1">Cities & Regions</p>
-              {[
-                "Lagos, Nigeria",
-                "Abuja, Nigeria",
-                "Port Harcourt, Nigeria",
-                "Enugu, Nigeria",
-                "Ibadan, Nigeria",
-              ].map((loc) => (
-                <button
-                  key={loc}
-                  onClick={() => {
-                    setLocationName(loc);
-                    setIsLocationModalOpen(false);
-                    toast.success(`Location set to ${loc}`);
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    locationName === loc
-                      ? "bg-blue-50 text-blue-700 font-bold"
-                      : "text-neutral-700 hover:bg-neutral-50"
-                  }`}
+            <div>
+              <span className="block font-sans text-[11px] text-neutral-400 font-medium">
+                Your location
+              </span>
+              <div className="flex items-center gap-1 font-sans font-bold text-xs sm:text-sm text-[#0F1115] group-hover:text-[#001B40]">
+                <span className="max-w-[140px] sm:max-w-[180px] truncate">{displayLocation}</span>
+                <svg
+                  className="w-3.5 h-3.5 text-neutral-400 group-hover:text-neutral-700 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
                 >
-                  {loc}
-                </button>
-              ))}
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </div>
             </div>
-          </div>
-        )}
+          </button>
+
+          {/* Quick Location Dropdown Modal */}
+          {isLocationModalOpen && (
+            <div className="absolute left-0 top-14 w-72 bg-white rounded-2xl shadow-xl border border-neutral-100 p-3 z-50 animate-in fade-in duration-100">
+              <p className="font-bold text-xs text-neutral-800 mb-2 px-1">
+                Select Location
+              </p>
+
+              {savedAddresses.length > 0 && (
+                <div className="space-y-1 mb-2">
+                  <p className="text-[10px] uppercase font-bold text-neutral-400 px-1 mb-1">Saved Addresses</p>
+                  {savedAddresses.map((addr) => {
+                    const raw = addr as unknown as {
+                      address?: string;
+                      label?: string;
+                      title?: string;
+                      street?: string;
+                      area?: string;
+                      city?: string;
+                    };
+                    const label = raw.label || raw.title || "Address";
+                    const addrLabel =
+                      raw.address ||
+                      [raw.area || raw.street, raw.city].filter(Boolean).join(", ");
+                    const isSelected = locationName === addrLabel || locationName === label;
+                    return (
+                      <button
+                        key={addr.id}
+                        onClick={() => {
+                          setLocationName(addrLabel);
+                          setIsLocationModalOpen(false);
+                          toast.success(`Location set to ${label}`);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer ${isSelected
+                            ? "bg-blue-50 text-blue-700 font-bold"
+                            : "text-neutral-700 hover:bg-neutral-50"
+                          }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold">{label}</span>
+                          {addr.isDefault && (
+                            <span className="text-[9px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded font-semibold">
+                              Default
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] text-neutral-500 block truncate">
+                          {addrLabel}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className={`space-y-1 ${savedAddresses.length > 0 ? "pt-2 border-t border-neutral-100" : ""}`}>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const gps = await getCurrentAddressFromGps();
+                      const formatted =
+                        [gps.city, gps.state].filter(Boolean).join(", ") || gps.streetAddress;
+                      if (formatted) {
+                        setLocationName(formatted);
+                        setIsLocationModalOpen(false);
+                        toast.success(`Location updated to ${formatted}`);
+                      }
+                    } catch (err: unknown) {
+                      toast.error(
+                        err instanceof Error ? err.message : "Could not detect current location."
+                      );
+                    }
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs font-bold text-[#001B40] bg-blue-50/70 hover:bg-blue-100/70 transition-colors cursor-pointer mb-1.5"
+                >
+                  Use current GPS location
+                </button>
+                <p className="text-[10px] uppercase font-bold text-neutral-400 px-1 mb-1">Cities & Regions</p>
+                {[
+                  "Lagos, Nigeria",
+                  "Abuja, Nigeria",
+                  "Port Harcourt, Nigeria",
+                  "Enugu, Nigeria",
+                  "Ibadan, Nigeria",
+                ].map((loc) => (
+                  <button
+                    key={loc}
+                    onClick={() => {
+                      setLocationName(loc);
+                      setIsLocationModalOpen(false);
+                      toast.success(`Location set to ${loc}`);
+                    }}
+                    className={`w-full text-left px-3 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${locationName === loc
+                        ? "bg-blue-50 text-blue-700 font-bold"
+                        : "text-neutral-700 hover:bg-neutral-50"
+                      }`}
+                  >
+                    {loc}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -391,11 +389,10 @@ export default function DashboardHeader({
                   toast.success("Switched to Customer view");
                   router.push(redirectPath);
                 }}
-                className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${
-                  activeRole === "customer"
+                className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${activeRole === "customer"
                     ? "bg-[#001B40] text-white font-bold"
                     : "text-neutral-700 hover:bg-neutral-50"
-                }`}
+                  }`}
               >
                 <span>Switch to Customer</span>
                 {activeRole === "customer" && <span>✓</span>}
@@ -413,11 +410,10 @@ export default function DashboardHeader({
                   }
                   router.push(redirectPath);
                 }}
-                className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${
-                  activeRole === "artisan"
+                className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${activeRole === "artisan"
                     ? "bg-[#001B40] text-white font-bold"
                     : "text-neutral-700 hover:bg-neutral-50"
-                }`}
+                  }`}
               >
                 <span>Switch to Artisan</span>
                 {activeRole === "artisan" && <span>✓</span>}
@@ -435,11 +431,10 @@ export default function DashboardHeader({
                   }
                   router.push(redirectPath);
                 }}
-                className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${
-                  activeRole === "apprentice"
+                className={`w-full px-4 py-2 text-left text-xs sm:text-sm font-medium transition-colors flex items-center justify-between cursor-pointer ${activeRole === "apprentice"
                     ? "bg-[#001B40] text-white font-bold"
                     : "text-neutral-700 hover:bg-neutral-50"
-                }`}
+                  }`}
               >
                 <span>Switch to Talent</span>
                 {activeRole === "apprentice" && <span>✓</span>}
@@ -458,11 +453,10 @@ export default function DashboardHeader({
               if (nextOpen) refreshNotifications();
             }}
             title={unreadCount > 0 ? `${unreadCount} unread notification(s)` : "Notifications"}
-            className={`relative w-10 h-10 rounded-full border transition-all cursor-pointer shadow-2xs flex items-center justify-center ${
-              unreadCount > 0
+            className={`relative w-10 h-10 rounded-full border transition-all cursor-pointer shadow-2xs flex items-center justify-center ${unreadCount > 0
                 ? "border-amber-300 bg-amber-50/50 text-amber-600 hover:bg-amber-100/60"
                 : "border-neutral-200/90 hover:border-neutral-300 hover:bg-neutral-50 text-neutral-700"
-            }`}
+              }`}
           >
             <svg
               className="w-4 h-4"
@@ -510,7 +504,11 @@ export default function DashboardHeader({
             onClick={() => setIsAccountMenuOpen(!isAccountMenuOpen)}
             className="w-10 h-10 rounded-full overflow-hidden border-2 border-white ring-2 ring-neutral-200/80 hover:ring-[#001B40] transition-all cursor-pointer shrink-0 bg-neutral-100 flex items-center justify-center"
           >
-            {hasMounted && user?.avatarUrl ? (
+            {hasMounted &&
+              user?.avatarUrl &&
+              (user.avatarUrl.startsWith("http") ||
+                user.avatarUrl.startsWith("/") ||
+                user.avatarUrl.startsWith("blob:")) ? (
               <Image
                 src={user.avatarUrl}
                 alt={user.fullName || "User Avatar"}

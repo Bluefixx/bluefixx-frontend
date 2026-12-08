@@ -62,6 +62,7 @@ export function PersonalDetailsView({
         if (profile) {
           const profileUser = (profile as any)?.user || profile;
           const profileSettings = (profile as any)?.settings;
+          const profileDefaultAddress = (profile as any)?.defaultAddress;
 
           if (profileUser.fullName) {
             const parts = profileUser.fullName.split(" ");
@@ -70,7 +71,9 @@ export function PersonalDetailsView({
           }
           if (profileUser.email) setEmail(profileUser.email);
           if (profileUser.phone) setPhone(profileUser.phone);
-          if (profileUser.avatarUrl) setAvatarPreview(profileUser.avatarUrl);
+          const resolvedAvatar = profileUser.avatarUrl || profileSettings?.photoUrl;
+          if (resolvedAvatar) setAvatarPreview(resolvedAvatar);
+          if (profileDefaultAddress?.address) setAddress(profileDefaultAddress.address);
 
           if (profileSettings?.emergencyName) {
             setEmergencyName(profileSettings.emergencyName);

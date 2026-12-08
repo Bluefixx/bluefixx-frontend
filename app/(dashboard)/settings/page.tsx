@@ -50,9 +50,19 @@ function SettingsPageContent() {
     fullName: user?.fullName || (isArtisan ? "Artisan User" : "Customer User"),
     email: user?.email || "",
     phone: user?.phone || "",
-    location: locationName || "Location not set",
+    location: user?.streetAddress || locationName || "Location not set",
     avatarUrl: user?.avatarUrl,
   });
+
+  useEffect(() => {
+    setUserData((prev) => ({
+      fullName: user?.fullName || prev.fullName,
+      email: user?.email || prev.email,
+      phone: user?.phone || prev.phone,
+      location: user?.streetAddress || locationName || prev.location,
+      avatarUrl: user?.avatarUrl || prev.avatarUrl,
+    }));
+  }, [user?.fullName, user?.email, user?.phone, user?.streetAddress, user?.avatarUrl, locationName]);
 
   useEffect(() => {
     const tabParam = searchParams.get("tab");

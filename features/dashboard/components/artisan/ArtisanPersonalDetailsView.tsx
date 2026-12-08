@@ -20,9 +20,16 @@ type AccountEnvelope = Partial<AccountProfile> & {
     avatarUrl?: string;
   };
   settings?: {
+    photoId?: string;
+    photoUrl?: string;
     emergencyName?: string;
     emergencyPhone?: string;
   };
+  defaultAddress?: {
+    id?: string;
+    label?: string;
+    address?: string;
+  } | null;
 };
 
 interface ArtisanPersonalDetailsViewProps {
@@ -77,7 +84,11 @@ export function ArtisanPersonalDetailsView({
         }
         if (profileUser.phone) setPhoneNumber(profileUser.phone);
         if (profileUser.email) setEmailAddress(profileUser.email);
-        if (profileUser.avatarUrl) setAvatarPreview(profileUser.avatarUrl);
+        const resolvedAvatar = profileUser.avatarUrl || settings?.photoUrl;
+        if (resolvedAvatar) setAvatarPreview(resolvedAvatar);
+        if (profile.defaultAddress?.address) {
+          setAddress(profile.defaultAddress.address);
+        }
 
         const name = settings?.emergencyName ?? profile.emergencyContact?.name;
         if (name) setEmergencyName(name);

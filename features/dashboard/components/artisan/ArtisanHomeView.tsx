@@ -63,8 +63,8 @@ function ArtisanHomeViewContent({
   const userName = user?.fullName
     ? user.fullName.split(" ")[0]
     : dashboardData?.profile?.businessName
-    ? dashboardData.profile.businessName.split(" ")[0]
-    : "Artisan";
+      ? dashboardData.profile.businessName.split(" ")[0]
+      : "Artisan";
 
   const [timeGreeting, setTimeGreeting] = useState("Good morning");
   useEffect(() => {
@@ -108,46 +108,46 @@ function ArtisanHomeViewContent({
     urlView === "find-jobs"
       ? "find-jobs"
       : urlView === "verification" || urlView === "become-artisan"
-      ? "verification"
-      : urlView === "requests" || urlView === "active-jobs" || urlView === "completed-jobs" || urlView === "declined"
-      ? "jobs-list"
-      : urlView === "quotes"
-      ? "send-quote"
-      : urlView === "earnings"
-      ? "earnings"
-      : urlView === "withdraw"
-      ? "withdraw"
-      : urlView === "messages"
-      ? "messages"
-      : urlView === "create-apprenticeship"
-      ? "create-apprenticeship"
-      : urlView === "training-programmes" || urlView === "apprenticeships" || urlView === "apprentice-applications"
-      ? "apprenticeships-hub"
-      : urlView === "active-apprentices" || urlView === "apprentice-progress"
-      ? "apprentice-progress"
-      : urlView === "personal-details" || urlView === "edit-profile"
-      ? "personal-details"
-      : urlView === "create-pin" || urlView === "pin"
-      ? "create-pin"
-      : urlView === "referral" || urlView === "invite"
-      ? "referral"
-      : urlView === "settings" || urlView === "settings-overview"
-      ? "settings-overview"
-      : urlView === "language"
-      ? "language"
-      : urlView === "safety" || urlView === "safety-center"
-      ? "safety-center"
-      : urlView === "report-problem" || urlView === "dispute"
-      ? "report-problem"
-      : urlView === "rate-customer"
-      ? "rate-customer"
-      : urlView === "notifications"
-      ? "notifications"
-      : urlView === "notification-settings"
-      ? "notification-settings"
-      : urlView === "profile"
-      ? "profile"
-      : "dashboard"
+        ? "verification"
+        : urlView === "requests" || urlView === "active-jobs" || urlView === "completed-jobs" || urlView === "declined"
+          ? "jobs-list"
+          : urlView === "quotes"
+            ? "send-quote"
+            : urlView === "earnings"
+              ? "earnings"
+              : urlView === "withdraw"
+                ? "withdraw"
+                : urlView === "messages"
+                  ? "messages"
+                  : urlView === "create-apprenticeship"
+                    ? "create-apprenticeship"
+                    : urlView === "training-programmes" || urlView === "apprenticeships" || urlView === "apprentice-applications"
+                      ? "apprenticeships-hub"
+                      : urlView === "active-apprentices" || urlView === "apprentice-progress"
+                        ? "apprentice-progress"
+                        : urlView === "personal-details" || urlView === "edit-profile"
+                          ? "personal-details"
+                          : urlView === "create-pin" || urlView === "pin"
+                            ? "create-pin"
+                            : urlView === "referral" || urlView === "invite"
+                              ? "referral"
+                              : urlView === "settings" || urlView === "settings-overview"
+                                ? "settings-overview"
+                                : urlView === "language"
+                                  ? "language"
+                                  : urlView === "safety" || urlView === "safety-center"
+                                    ? "safety-center"
+                                    : urlView === "report-problem" || urlView === "dispute"
+                                      ? "report-problem"
+                                      : urlView === "rate-customer"
+                                        ? "rate-customer"
+                                        : urlView === "notifications"
+                                          ? "notifications"
+                                          : urlView === "notification-settings"
+                                            ? "notification-settings"
+                                            : urlView === "profile"
+                                              ? "profile"
+                                              : "dashboard"
   );
 
   const [customerToRate, setCustomerToRate] = useState<{
@@ -175,10 +175,10 @@ function ArtisanHomeViewContent({
     urlView === "active-jobs"
       ? "active"
       : urlView === "completed-jobs"
-      ? "completed"
-      : urlView === "declined"
-      ? "declined"
-      : "requests"
+        ? "completed"
+        : urlView === "declined"
+          ? "declined"
+          : "requests"
   );
 
   // Verification state (verified, not_verified, in_review, just_verified)
@@ -208,7 +208,7 @@ function ArtisanHomeViewContent({
           programTitle: res.items[0]?.programTitle || "Apprenticeship Programme",
         });
       })
-      .catch(() => {});
+      .catch(() => { });
     getArtisanJobsApi({ limit: 2 })
       .then((jobsRes) => {
         if (!mounted || !jobsRes?.items) return;
@@ -219,8 +219,8 @@ function ArtisanHomeViewContent({
             minNaira > 0 && maxNaira > 0
               ? `₦${minNaira.toLocaleString()} - ₦${maxNaira.toLocaleString()}`
               : minNaira > 0
-              ? `₦${minNaira.toLocaleString()}+`
-              : "Negotiable";
+                ? `₦${minNaira.toLocaleString()}+`
+                : "Negotiable";
           return {
             id: it.id,
             code: `BFX-${it.id.slice(0, 5).toUpperCase()}`,
@@ -248,7 +248,7 @@ function ArtisanHomeViewContent({
         });
         setRecommendedJobs(mapped);
       })
-      .catch(() => {});
+      .catch(() => { });
     getArtisanDashboardApi()
       .then((res) => {
         if (!mounted || !res) return;
@@ -815,7 +815,7 @@ function ArtisanHomeViewContent({
                     Math.round(
                       (((dashboardData?.onboarding as any)?.completedSteps ?? 1) /
                         ((dashboardData?.onboarding as any)?.totalSteps ?? 5)) *
-                        100
+                      100
                     )
                   )}%`,
                 }}
@@ -861,7 +861,7 @@ function ArtisanHomeViewContent({
                     Math.round(
                       (((dashboardData?.onboarding as any)?.completedSteps ?? 4) /
                         ((dashboardData?.onboarding as any)?.totalSteps ?? 5)) *
-                        100
+                      100
                     )
                   )}%`,
                 }}
@@ -920,13 +920,20 @@ function ArtisanHomeViewContent({
       {/* Artisan Status Profile Card (Matching Screenshot 1) */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-neutral-200/80 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-white shadow-xs bg-neutral-100 shrink-0">
-            <Image
-              src={user?.avatarUrl || "/images/workers.png"}
-              alt={userName}
-              fill
-              className="object-cover"
-            />
+          <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-full overflow-hidden border-2 border-white shadow-xs bg-[#001B40] text-white flex items-center justify-center font-bold text-lg shrink-0">
+            {user?.avatarUrl &&
+              (user.avatarUrl.startsWith("http") ||
+                user.avatarUrl.startsWith("/") ||
+                user.avatarUrl.startsWith("blob:")) ? (
+              <Image
+                src={user.avatarUrl}
+                alt={userName}
+                fill
+                className="object-cover"
+              />
+            ) : (
+              <span>{(user?.fullName || userName || "A").trim().charAt(0).toUpperCase()}</span>
+            )}
           </div>
           <div>
             <span className="font-sans text-xs text-neutral-400 font-medium block">
@@ -944,11 +951,10 @@ function ArtisanHomeViewContent({
             <button
               type="button"
               onClick={toggleAvailability}
-              className={`px-3.5 py-2 rounded-xl font-sans text-xs font-bold flex items-center gap-2 border transition-colors cursor-pointer ${
-                isAvailable
+              className={`px-3.5 py-2 rounded-xl font-sans text-xs font-bold flex items-center gap-2 border transition-colors cursor-pointer ${isAvailable
                   ? "bg-[#001B40] text-white border-[#001B40]"
                   : "bg-neutral-100 text-neutral-600 border-neutral-300"
-              }`}
+                }`}
             >
               <span className={`w-2 h-2 rounded-full ${isAvailable ? "bg-emerald-400" : "bg-neutral-400"}`} />
               <span>{isAvailable ? "Available for new jobs" : "Paused / Busy"}</span>

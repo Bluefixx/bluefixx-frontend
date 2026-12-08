@@ -22,6 +22,7 @@ function DashboardSidebarContent({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const currentTab = searchParams.get("tab") || "";
+  const viewParam = searchParams.get("view") || "";
   const { user, activeRole } = useAuth();
   const t = useTranslations("nav");
 
@@ -90,7 +91,41 @@ function DashboardSidebarContent({
     if (pathname.includes("/settings")) {
       setIsSettingsOpen(true);
     }
-  }, [pathname]);
+    if (pathname.startsWith("/artisan") || pathname.includes("/dashboard")) {
+      if (
+        viewParam === "find-jobs" ||
+        viewParam === "job-detail" ||
+        viewParam === "requests" ||
+        viewParam === "quotes" ||
+        viewParam === "send-quote" ||
+        viewParam === "active-jobs" ||
+        viewParam === "active-job-detail" ||
+        viewParam === "completed-jobs" ||
+        viewParam === "declined"
+      ) {
+        setIsArtisanJobsOpen(true);
+      }
+      if (
+        viewParam === "training-programmes" ||
+        viewParam === "apprenticeships" ||
+        viewParam === "create-apprenticeship" ||
+        viewParam === "apprentice-applications" ||
+        viewParam === "active-apprentices" ||
+        viewParam === "apprentice-progress"
+      ) {
+        setIsArtisanTalentOpen(true);
+      }
+      if (
+        viewParam === "profile" ||
+        viewParam === "verification" ||
+        viewParam === "become-artisan" ||
+        viewParam === "earnings" ||
+        viewParam === "withdraw"
+      ) {
+        setIsArtisanProfileOpen(true);
+      }
+    }
+  }, [pathname, viewParam]);
 
   const handleLinkClick = () => {
     if (onClose) onClose();
@@ -103,7 +138,6 @@ function DashboardSidebarContent({
   const isReviewsActive = pathname === "/reviews" || pathname === "/dashboard/reviews";
   
   // Talent-specific navigation state (dedicated /talent routes)
-  const viewParam = searchParams.get("view") || "";
   const isTalentHomeActive = pathname === "/talent/home";
   const isFindApprenticeshipsActive = pathname.startsWith("/talent/discover");
   const isMyApplicationsActive = pathname.startsWith("/talent/applications");
@@ -116,23 +150,58 @@ function DashboardSidebarContent({
   const isProgressActive = isMyApprenticeshipActive || isPaymentsReceiptsActive;
 
   // Artisan-specific navigation state
-  const isArtisanHomeActive = (pathname === "/dashboard" || pathname === "/") && (!viewParam || viewParam === "dashboard");
-  const isArtisanFindJobsActive = pathname.includes("/dashboard") && (viewParam === "find-jobs" || viewParam === "job-detail");
-  const isArtisanRequestsActive = pathname.includes("/dashboard") && viewParam === "requests";
-  const isArtisanQuotesActive = pathname.includes("/dashboard") && viewParam === "quotes";
-  const isArtisanActiveJobsActive = pathname.includes("/dashboard") && viewParam === "active-jobs";
-  const isArtisanCompletedJobsActive = pathname.includes("/dashboard") && viewParam === "completed-jobs";
-  const isArtisanJobsSectionActive = isArtisanFindJobsActive || isArtisanRequestsActive || isArtisanQuotesActive || isArtisanActiveJobsActive || isArtisanCompletedJobsActive;
-  
-  const isArtisanProgrammesActive = pathname.includes("/dashboard") && viewParam === "training-programmes";
-  const isArtisanApprenticeAppsActive = pathname.includes("/dashboard") && viewParam === "apprentice-applications";
-  const isArtisanActiveApprenticesActive = pathname.includes("/dashboard") && viewParam === "active-apprentices";
-  const isArtisanTalentSectionActive = isArtisanProgrammesActive || isArtisanApprenticeAppsActive || isArtisanActiveApprenticesActive;
+  const isArtisanBase =
+    pathname === "/artisan" ||
+    pathname.startsWith("/artisan/") ||
+    pathname === "/dashboard" ||
+    pathname.startsWith("/dashboard/") ||
+    pathname === "/";
+  const isArtisanHomeActive =
+    isArtisanBase && (!viewParam || viewParam === "dashboard");
+  const isArtisanFindJobsActive =
+    isArtisanBase && (viewParam === "find-jobs" || viewParam === "job-detail");
+  const isArtisanRequestsActive = isArtisanBase && viewParam === "requests";
+  const isArtisanQuotesActive =
+    isArtisanBase && (viewParam === "quotes" || viewParam === "send-quote");
+  const isArtisanActiveJobsActive =
+    isArtisanBase && (viewParam === "active-jobs" || viewParam === "active-job-detail");
+  const isArtisanCompletedJobsActive =
+    isArtisanBase && (viewParam === "completed-jobs" || viewParam === "declined");
+  const isArtisanJobsSectionActive =
+    isArtisanFindJobsActive ||
+    isArtisanRequestsActive ||
+    isArtisanQuotesActive ||
+    isArtisanActiveJobsActive ||
+    isArtisanCompletedJobsActive;
+  const isArtisanMessagesActive =
+    isMessagesActive || (isArtisanBase && viewParam === "messages");
 
-  const isArtisanVerificationActive = pathname.includes("/dashboard") && (viewParam === "verification" || viewParam === "become-artisan");
-  const isArtisanEarningsActive = pathname.includes("/wallet") || (pathname.includes("/dashboard") && viewParam === "earnings");
-  const isArtisanMyProfileActive = pathname === "/profile" || (pathname.includes("/dashboard") && viewParam === "profile");
-  const isArtisanProfileSectionActive = isArtisanMyProfileActive || isArtisanVerificationActive || isArtisanEarningsActive;
+  const isArtisanProgrammesActive =
+    isArtisanBase &&
+    (viewParam === "training-programmes" ||
+      viewParam === "apprenticeships" ||
+      viewParam === "create-apprenticeship");
+  const isArtisanApprenticeAppsActive =
+    isArtisanBase && viewParam === "apprentice-applications";
+  const isArtisanActiveApprenticesActive =
+    isArtisanBase &&
+    (viewParam === "active-apprentices" || viewParam === "apprentice-progress");
+  const isArtisanTalentSectionActive =
+    isArtisanProgrammesActive ||
+    isArtisanApprenticeAppsActive ||
+    isArtisanActiveApprenticesActive;
+
+  const isArtisanVerificationActive =
+    isArtisanBase && (viewParam === "verification" || viewParam === "become-artisan");
+  const isArtisanEarningsActive =
+    pathname.includes("/wallet") ||
+    (isArtisanBase && (viewParam === "earnings" || viewParam === "withdraw"));
+  const isArtisanMyProfileActive =
+    pathname === "/profile" || (isArtisanBase && viewParam === "profile");
+  const isArtisanProfileSectionActive =
+    isArtisanMyProfileActive ||
+    isArtisanVerificationActive ||
+    isArtisanEarningsActive;
 
   // Profile submenus
   const isMyProfileActive = pathname === "/profile" || pathname === "/dashboard/profile";
@@ -589,7 +658,7 @@ function DashboardSidebarContent({
                 href="/artisan?view=messages"
                 onClick={handleLinkClick}
                 className={`flex items-center justify-between px-3.5 py-3 rounded-xl text-xs sm:text-sm transition-all ${
-                  isMessagesActive
+                  isArtisanMessagesActive
                     ? "bg-[#001B40] text-white shadow-xs font-bold"
                     : "text-neutral-600 hover:text-neutral-900 hover:bg-neutral-100/70 font-medium"
                 }`}

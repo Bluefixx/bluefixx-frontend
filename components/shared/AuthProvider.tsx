@@ -373,6 +373,80 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     });
   }, [resetAuth]);
 
+  const hydrateAccountAndWallet = useCallback(async () => {
+    const isAdminRoute =
+      typeof window !== "undefined" &&
+      (window.location.pathname.startsWith("/ops") ||
+        window.location.pathname.startsWith("/admin"));
+    if (isAdminRoute) return;
+
+    await Promise.allSettled([
+      getAccountProfileApi().then((res) => {
+        if (!res) return;
+        const profile = res as BackendAccountProfileResponse;
+        const u = profile.user || profile;
+        if (u && (u.id || u.fullName || u.email)) {
+          const resolvedPhotoUrl =
+            (isValidImageSrc(u.avatarUrl) ? u.avatarUrl : undefined) ||
+            (isValidImageSrc(profile.settings?.photoUrl) ? profile.settings?.photoUrl : undefined);
+          const resolvedAddress = profile.defaultAddress?.address;
+
+          setUser((prev) => ({
+            id: u.id || prev?.id || "user-id",
+            fullName: u.fullName || prev?.fullName || "",
+            email: u.email || prev?.email || "",
+            phone: u.phone || prev?.phone || "",
+            avatarUrl:
+              resolvedPhotoUrl ||
+              (isValidImageSrc(prev?.avatarUrl) ? prev?.avatarUrl : undefined),
+            streetAddress: resolvedAddress || prev?.streetAddress,
+            isVerified: Boolean(
+              u.phoneVerifiedAt ||
+              u.emailVerifiedAt ||
+              profile.settings?.pinConfigured ||
+              prev?.isVerified
+            ),
+            createdAt: u.createdAt || prev?.createdAt,
+            role: (u.role?.toLowerCase() as AuthUser["role"]) || prev?.role || "customer",
+            bio: u.bio,
+          }));
+
+          if (resolvedAddress) {
+            setLocationName(resolvedAddress);
+          }
+
+          const activeRoleApi = u.activeRole?.toLowerCase();
+          if (activeRoleApi === "customer" || activeRoleApi === "artisan" || activeRoleApi === "apprentice") {
+            setActiveRole(activeRoleApi);
+          }
+
+          const langFromProfile =
+            profile.settings?.language || profile.language || u.language;
+          if (langFromProfile && typeof document !== "undefined") {
+            const currentCookie = document.cookie.match(/(?:^|;\s*)bluefixx_lang=([^;]+)/)?.[1];
+            if (currentCookie !== langFromProfile) {
+              document.cookie = `bluefixx_lang=${langFromProfile};path=/;max-age=${60 * 60 * 24 * 365};SameSite=Lax`;
+              localStorage.setItem("bluefixx_lang", langFromProfile);
+              setSelectedLanguageId(langFromProfile);
+            }
+          }
+        }
+      }),
+      getWalletApi().then((wallet) => {
+        if (!wallet) return;
+        const rawAvail =
+          (wallet as BackendWalletSummary).availableBalanceKobo ?? wallet.available;
+        if (rawAvail !== undefined && rawAvail !== null) {
+          const kobo = typeof rawAvail === "string" ? parseInt(rawAvail, 10) : rawAvail;
+          if (!isNaN(kobo)) {
+            setWalletBalance(Math.round(kobo / 100));
+          }
+        }
+      }),
+      refreshRoles(),
+    ]);
+  }, [setUser, setLocationName, setActiveRole, setWalletBalance, refreshRoles]);
+
   // Hydrate user profile & wallet on initial app load if authenticated
   useEffect(() => {
     let isMounted = true;
@@ -419,82 +493,7 @@ export default function AuthProvider({ children }: AuthProviderProps) {
           return;
         }
 
-        // 1. Profile & Active Role from /account
-        getAccountProfileApi()
-          .then((res) => {
-            if (!isMounted || !res) return;
-            const profile = res as BackendAccountProfileResponse;
-            const u = profile.user || profile;
-            if (u && (u.id || u.fullName || u.email)) {
-              const resolvedPhotoUrl =
-                (isValidImageSrc(u.avatarUrl) ? u.avatarUrl : undefined) ||
-                (isValidImageSrc(profile.settings?.photoUrl) ? profile.settings?.photoUrl : undefined);
-              const resolvedAddress = profile.defaultAddress?.address;
-
-              setUser((prev) => ({
-                id: u.id || prev?.id || "user-id",
-                fullName: u.fullName || prev?.fullName || "",
-                email: u.email || prev?.email || "",
-                phone: u.phone || prev?.phone || "",
-                avatarUrl:
-                  resolvedPhotoUrl ||
-                  (isValidImageSrc(prev?.avatarUrl) ? prev?.avatarUrl : undefined),
-                streetAddress: resolvedAddress || prev?.streetAddress,
-                isVerified: Boolean(
-                  u.phoneVerifiedAt ||
-                  u.emailVerifiedAt ||
-                  profile.settings?.pinConfigured ||
-                  prev?.isVerified
-                ),
-                createdAt: u.createdAt || prev?.createdAt,
-                role: (u.role?.toLowerCase() as AuthUser["role"]) || prev?.role || "customer",
-                bio: u.bio,
-              }));
-
-              if (resolvedAddress) {
-                setLocationName(resolvedAddress);
-              }
-
-              const activeRoleApi = u.activeRole?.toLowerCase();
-              if (activeRoleApi === "customer" || activeRoleApi === "artisan" || activeRoleApi === "apprentice") {
-                setActiveRole(activeRoleApi);
-              }
-
-              const langFromProfile =
-                profile.settings?.language || profile.language || u.language;
-              if (langFromProfile && typeof document !== "undefined") {
-                const currentCookie = document.cookie.match(/(?:^|;\s*)bluefixx_lang=([^;]+)/)?.[1];
-                if (currentCookie !== langFromProfile) {
-                  document.cookie = `bluefixx_lang=${langFromProfile};path=/;max-age=${60 * 60 * 24 * 365};SameSite=Lax`;
-                  localStorage.setItem("bluefixx_lang", langFromProfile);
-                  setSelectedLanguageId(langFromProfile);
-                }
-              }
-            }
-          })
-          .catch((err) => {
-            console.debug("Silent profile hydration failed (offline or unauthenticated).", err);
-          });
-
-        // 2. Wallet balance from /wallet
-        getWalletApi()
-          .then((wallet) => {
-            if (!isMounted || !wallet) return;
-            const rawAvail =
-              (wallet as BackendWalletSummary).availableBalanceKobo ?? wallet.available;
-            if (rawAvail !== undefined && rawAvail !== null) {
-              const kobo = typeof rawAvail === "string" ? parseInt(rawAvail, 10) : rawAvail;
-              if (!isNaN(kobo)) {
-                setWalletBalance(Math.round(kobo / 100));
-              }
-            }
-          })
-          .catch((err) => {
-            console.debug("Silent wallet balance hydration failed.", err);
-          });
-
-        // 3. Enrolled roles & onboarding progress
-        await refreshRoles();
+        await hydrateAccountAndWallet();
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -505,7 +504,7 @@ export default function AuthProvider({ children }: AuthProviderProps) {
     return () => {
       isMounted = false;
     };
-  }, [setUser, setActiveRole, setWalletBalance, refreshRoles, setAccessToken, resetAuth]);
+  }, [hydrateAccountAndWallet, setUser, setAccessToken, resetAuth]);
 
   const applySessionResponse = useCallback(
     (response: LoginResponse): LoginResponse => {
@@ -533,9 +532,14 @@ export default function AuthProvider({ children }: AuthProviderProps) {
 
       setUser(mappedUser);
       setActiveRole(normalizedRole);
+
+      if (String(backendUser.role || "").toUpperCase() !== "ADMIN") {
+        void hydrateAccountAndWallet();
+      }
+
       return response;
     },
-    [setAccessToken, setUser, setActiveRole]
+    [setAccessToken, setUser, setActiveRole, hydrateAccountAndWallet]
   );
 
   // Login handler

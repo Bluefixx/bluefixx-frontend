@@ -9,6 +9,7 @@ import {
   getArtisanDashboardApi,
   getArtisanTrainingProgramsApi,
 } from "@/lib/api/artisan";
+import { getAccountProfileApi } from "@/lib/api/account";
 import { getArtisanByIdApi } from "@/lib/api/customer";
 import { ArtisanOwnProfileResponse, TrainingProgramDetail } from "@/types/artisan";
 import { ArtisanDetailResponse } from "@/types/customer";
@@ -47,17 +48,24 @@ export function ArtisanProfileView({
   });
   const [programmes, setProgrammes] = useState<TrainingProgramDetail[]>([]);
 
+  const [accountPhotoUrl, setAccountPhotoUrl] = useState<string | undefined>(undefined);
+
   useEffect(() => {
     let mounted = true;
 
     async function load() {
       try {
-        const [own, dashboard, programmesRes] = await Promise.all([
+        const [own, dashboard, programmesRes, accountRes] = await Promise.all([
           getArtisanOwnProfileApi(),
           getArtisanDashboardApi(),
           getArtisanTrainingProgramsApi().catch(() => [] as TrainingProgramDetail[]),
+          getAccountProfileApi().catch(() => null),
         ]);
         if (!mounted) return;
+
+        const acctPhoto = (accountRes as { settings?: { photoUrl?: string } } | null)?.settings
+          ?.photoUrl;
+        if (acctPhoto) setAccountPhotoUrl(acctPhoto);
 
         setOwnProfile(own);
         setProgrammes(Array.isArray(programmesRes) ? programmesRes : []);
@@ -106,21 +114,24 @@ export function ArtisanProfileView({
 
   const portfolio: { id: string; url?: string; title?: string }[] = publicProfile
     ? publicProfile.portfolio.map((p) => ({
-        id: p.id,
-        url: p.mediaUrl,
-        title: p.title,
-      }))
+      id: p.id,
+      url: p.mediaUrl,
+      title: p.title,
+    }))
     : (ownProfile?.profile?.portfolio ?? []).map((p: any) => ({
-        id: p.id || p.mediaId || String(Math.random()),
-        url: p.url || p.mediaUrl,
-        title: p.title,
-      }));
+      id: p.id || p.mediaId || String(Math.random()),
+      url: p.url || p.mediaUrl,
+      title: p.title,
+    }));
   const reviews = publicProfile?.reviews ?? [];
   const rating =
     stats.ratingCount > 0 ? (stats.ratingTotal / stats.ratingCount).toFixed(1) : null;
 
   const initials = (fullName || businessName || "?").trim().charAt(0).toUpperCase();
-  const avatarUrl = (ownProfile?.profile as any)?.avatarUrl || user?.avatarUrl;
+  const avatarUrl =
+    (ownProfile?.profile as { avatarUrl?: string } | undefined)?.avatarUrl ||
+    accountPhotoUrl ||
+    user?.avatarUrl;
 
   const openProgrammes = programmes.filter(
     (p) => p.status === "PUBLISHED" && p.capacity - p.enrolledCount > 0

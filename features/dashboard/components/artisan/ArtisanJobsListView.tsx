@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { useRouter, usePathname } from "next/navigation";
 import toast from "react-hot-toast";
 import { JobDetailData } from "./ArtisanJobDetailView";
 import {
@@ -98,10 +99,10 @@ function mapRequestToJobDetail(
   const budgetLabel = item.budget
     ? formatNaira(item.budget, true)
     : item.budgetMinimum && item.budgetMaximum
-    ? `${formatNaira(item.budgetMinimum, true)} – ${formatNaira(item.budgetMaximum, true)}`
-    : item.budgetMinimum
-    ? formatNaira(item.budgetMinimum, true)
-    : "Quote requested";
+      ? `${formatNaira(item.budgetMinimum, true)} – ${formatNaira(item.budgetMaximum, true)}`
+      : item.budgetMinimum
+        ? formatNaira(item.budgetMinimum, true)
+        : "Quote requested";
   const locationLabel = item.address || item.area || "Nearby";
   const isEmergency = item.status?.toUpperCase() === "EMERGENCY";
 
@@ -159,6 +160,15 @@ export function ArtisanJobsListView({
   onBackToDashboard,
   onRateCustomer,
 }: ArtisanJobsListViewProps) {
+  const TAB_TO_VIEW: Record<JobsListTab, string> = {
+    requests: "requests",
+    active: "active-jobs",
+    completed: "completed-jobs",
+    declined: "declined",
+  };
+
+  const router = useRouter();
+  const pathname = usePathname();
   const [activeTab, setActiveTab] = useState<JobsListTab>(initialTab);
   const [requestsData, setRequestsData] = useState<JobDetailData[]>([]);
   const [activeJobsData, setActiveJobsData] = useState<ActiveJobCardItem[]>([]);
@@ -166,6 +176,16 @@ export function ArtisanJobsListView({
   const [declinedJobsData, setDeclinedJobsData] = useState<DeclinedJobCardItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  const handleTabChange = (tab: JobsListTab) => {
+    setActiveTab(tab);
+    const targetView = TAB_TO_VIEW[tab];
+    router.replace(`${pathname}?view=${targetView}`, { scroll: false });
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -294,12 +314,11 @@ export function ArtisanJobsListView({
         {/* Requests Tab */}
         <button
           type="button"
-          onClick={() => setActiveTab("requests")}
-          className={`pb-3 text-xs sm:text-sm font-bold flex items-center gap-2 relative transition-colors cursor-pointer whitespace-nowrap ${
-            activeTab === "requests"
+          onClick={() => handleTabChange("requests")}
+          className={`pb-3 text-xs sm:text-sm font-bold flex items-center gap-2 relative transition-colors cursor-pointer whitespace-nowrap ${activeTab === "requests"
               ? "text-[#001B40]"
               : "text-neutral-400 hover:text-neutral-700"
-          }`}
+            }`}
         >
           <span>Requests</span>
           {requestsData.length > 0 && (
@@ -315,12 +334,11 @@ export function ArtisanJobsListView({
         {/* Active Tab */}
         <button
           type="button"
-          onClick={() => setActiveTab("active")}
-          className={`pb-3 text-xs sm:text-sm font-bold relative transition-colors cursor-pointer whitespace-nowrap ${
-            activeTab === "active"
+          onClick={() => handleTabChange("active")}
+          className={`pb-3 text-xs sm:text-sm font-bold relative transition-colors cursor-pointer whitespace-nowrap ${activeTab === "active"
               ? "text-[#001B40]"
               : "text-neutral-400 hover:text-neutral-700"
-          }`}
+            }`}
         >
           <span>Active</span>
           {activeTab === "active" && (
@@ -331,12 +349,11 @@ export function ArtisanJobsListView({
         {/* Completed Tab */}
         <button
           type="button"
-          onClick={() => setActiveTab("completed")}
-          className={`pb-3 text-xs sm:text-sm font-bold relative transition-colors cursor-pointer whitespace-nowrap ${
-            activeTab === "completed"
+          onClick={() => handleTabChange("completed")}
+          className={`pb-3 text-xs sm:text-sm font-bold relative transition-colors cursor-pointer whitespace-nowrap ${activeTab === "completed"
               ? "text-[#001B40]"
               : "text-neutral-400 hover:text-neutral-700"
-          }`}
+            }`}
         >
           <span>Completed</span>
           {activeTab === "completed" && (
@@ -347,12 +364,11 @@ export function ArtisanJobsListView({
         {/* Declined Tab */}
         <button
           type="button"
-          onClick={() => setActiveTab("declined")}
-          className={`pb-3 text-xs sm:text-sm font-bold relative transition-colors cursor-pointer whitespace-nowrap ${
-            activeTab === "declined"
+          onClick={() => handleTabChange("declined")}
+          className={`pb-3 text-xs sm:text-sm font-bold relative transition-colors cursor-pointer whitespace-nowrap ${activeTab === "declined"
               ? "text-[#001B40]"
               : "text-neutral-400 hover:text-neutral-700"
-          }`}
+            }`}
         >
           <span>Declined</span>
           {activeTab === "declined" && (
@@ -407,11 +423,10 @@ export function ArtisanJobsListView({
                   </div>
 
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                      req.status === "Emergency"
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${req.status === "Emergency"
                         ? "bg-[#FEE2E2] text-[#EF4444]"
                         : "bg-blue-50 text-blue-700"
-                    }`}
+                      }`}
                   >
                     {req.status}
                   </span>

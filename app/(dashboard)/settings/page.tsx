@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/stores/auth-store";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { SettingsOverviewView } from "@/features/dashboard/components/settings/SettingsOverviewView";
 import { PersonalDetailsView } from "@/features/dashboard/components/settings/PersonalDetailsView";
 import { LanguageSettingsView } from "@/features/dashboard/components/settings/LanguageSettingsView";
@@ -240,13 +241,7 @@ function SettingsPageContent() {
 
 export default function SettingsPage() {
   return (
-    <React.Suspense
-      fallback={
-        <div className="p-8 text-center text-xs text-neutral-400 font-sans">
-          Loading settings...
-        </div>
-      }
-    >
+    <React.Suspense fallback={<BluefixxLoader />}>
       <SettingsPageContent />
     </React.Suspense>
   );

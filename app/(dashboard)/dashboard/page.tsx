@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/stores/auth-store";
 import CustomerHomeView from "@/features/dashboard/components/CustomerHomeView";
 import ArtisanHomeView from "@/features/dashboard/components/ArtisanHomeView";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 
 function DashboardHomeContent() {
   const router = useRouter();
@@ -34,13 +35,7 @@ function DashboardHomeContent() {
 
 export default function DashboardHomePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="max-w-7xl mx-auto py-12 px-4 text-center text-xs text-neutral-400 font-sans">
-          Loading dashboard...
-        </div>
-      }
-    >
+    <Suspense fallback={<BluefixxLoader />}>
       <DashboardHomeContent />
     </Suspense>
   );

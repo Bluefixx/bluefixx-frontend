@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { OpsSidebar } from "@/features/admin/components/OpsSidebar";
 import { OpsHeader } from "@/features/admin/components/OpsHeader";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { useAuth } from "@/lib/stores/auth-store";
 
 export default function OpsLayout({ children }: { children: React.ReactNode }) {
@@ -23,11 +24,7 @@ export default function OpsLayout({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated, isLoading, router]);
 
   if (isLoading || !isAuthenticated) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center text-xs text-neutral-400">
-        Verifying admin session...
-      </div>
-    );
+    return <BluefixxLoader fullScreen label="Verifying admin session..." />;
   }
 
   if (!isAdmin) {
@@ -76,7 +73,7 @@ export default function OpsLayout({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex flex-col min-w-0">
         <OpsHeader onOpenMobileMenu={() => setMobileMenuOpen(true)} />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          <React.Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading...</div>}>
+          <React.Suspense fallback={<BluefixxLoader />}>
             {children}
           </React.Suspense>
         </main>

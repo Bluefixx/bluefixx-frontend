@@ -323,6 +323,9 @@ function ArtisanHomeViewContent({
     } else if (urlView === "completed-jobs") {
       setJobsListTab("completed");
       setCurrentView("jobs-list");
+    } else if (urlView === "declined") {
+      setJobsListTab("declined");
+      setCurrentView("jobs-list");
     } else if (urlView === "quotes") {
       setCurrentView("send-quote");
     } else if (urlView === "earnings") {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import DashboardSidebar from "@/features/dashboard/components/DashboardSidebar";
 import DashboardHeader from "@/features/dashboard/components/DashboardHeader";
 import UserRoleSwitcherModal from "@/features/dashboard/components/UserRoleSwitcherModal";
+import { BluefixxLoader } from "@/components/ui/BluefixxLoader";
 import { useAuth } from "@/lib/stores/auth-store";
 
 interface CustomerDashboardLayoutProps {
@@ -27,7 +28,7 @@ export default function CustomerDashboardLayout({
   }, [isAuthenticated, isLoading, router]);
 
   if (isLoading || !isAuthenticated) {
-    return <div className="min-h-screen bg-[#FBFBFC] flex items-center justify-center text-xs text-neutral-400">Loading...</div>;
+    return <BluefixxLoader fullScreen />;
   }
 
   return (
@@ -51,7 +52,7 @@ export default function CustomerDashboardLayout({
 
         {/* Page Content Body with Mobile-Optimized Padding */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
-          <React.Suspense fallback={<div className="p-6 text-xs text-neutral-400">Loading...</div>}>
+          <React.Suspense fallback={<BluefixxLoader />}>
             {children}
           </React.Suspense>
         </main>

@@ -39,8 +39,7 @@ export interface PostedJob {
   status: JobStatus;
   matchedProfessionals: number;
   quotesReceived: number;
-  isAccessible: boolean;
-  someoneOnSite: boolean;
+  questions: { question: string; answer: string }[];
   photos: { url: string; caption: string }[];
   quotes: ArtisanQuote[];
 }
@@ -126,20 +125,33 @@ export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps =
               category: "Home & Construction",
               service: j.title,
               location: j.address?.address || "Lagos, Nigeria",
-              date: new Date(j.preferredStart || j.createdAt).toLocaleDateString("en-NG", {
-                weekday: "short",
-                day: "numeric",
-                month: "short",
-              }),
-              time: "Flexible",
+              date: j.customTime
+                ? "As requested"
+                : new Date(j.preferredStart || j.createdAt).toLocaleDateString("en-NG", {
+                    weekday: "short",
+                    day: "numeric",
+                    month: "short",
+                  }),
+              time: j.customTime || "Flexible",
               budget: "Negotiable",
               urgency: j.urgency,
               updatedAt: "Recent",
               status,
               matchedProfessionals: j.matchedProfessionals ?? 0,
               quotesReceived,
-              isAccessible: true,
-              someoneOnSite: true,
+              questions: Array.isArray(j.questions)
+                ? j.questions.map(
+                    (q: { question?: string; answer?: string | boolean }) => ({
+                      question: q.question || "",
+                      answer:
+                        typeof q.answer === "boolean"
+                          ? q.answer
+                            ? "Yes"
+                            : "No"
+                          : String(q.answer ?? "—"),
+                    })
+                  )
+                : [],
               photos: [],
               quotes: mappedQuotes,
             };
@@ -753,25 +765,25 @@ export default function JobPostingsView({ onJobsLoaded }: JobPostingsViewProps =
             </div>
 
             {/* Additional Information Section */}
-            <div className="pt-4 border-t border-neutral-100 space-y-3">
-              <h3 className="font-heading font-bold text-xs uppercase tracking-wider text-neutral-400">
-                Additional information
-              </h3>
+            {selectedJob.questions.length > 0 && (
+              <div className="pt-4 border-t border-neutral-100 space-y-3">
+                <h3 className="font-heading font-bold text-xs uppercase tracking-wider text-neutral-400">
+                  Additional information
+                </h3>
 
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-neutral-600">Is the affected area accessible?</span>
-                <span className="font-bold text-neutral-900">
-                  {selectedJob.isAccessible ? "Yes" : "No"}
-                </span>
+                {selectedJob.questions.map((q, idx) => (
+                  <div
+                    key={`${q.question}-${idx}`}
+                    className="flex items-center justify-between gap-3 text-xs"
+                  >
+                    <span className="text-neutral-600">{q.question}</span>
+                    <span className="font-bold text-neutral-900 text-right">
+                      {q.answer}
+                    </span>
+                  </div>
+                ))}
               </div>
-
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-neutral-600">Will someone be on site?</span>
-                <span className="font-bold text-neutral-900">
-                  {selectedJob.someoneOnSite ? "Yes" : "No"}
-                </span>
-              </div>
-            </div>
+            )}
 
             {/* Photos Section */}
             {selectedJob.photos.length > 0 && (

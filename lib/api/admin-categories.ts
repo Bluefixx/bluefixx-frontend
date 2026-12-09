@@ -1,17 +1,47 @@
 import { apiClient } from "./client";
-import { AdminTradeCategory, AdminTradeSubcategory } from "@/features/admin/types";
+import {
+  AdminService,
+  AdminServiceQuestion,
+  AdminServiceSubcategory,
+  AdminTradeCategory,
+} from "@/features/admin/types";
 
 // ============================================================================
-// Backend Contracts (Admin Trades and Service Categories API Contract)
+// Backend Contracts (Admin Trades, Services, Subcategories & Questions)
 // ============================================================================
+
+export interface BackendServiceSubcategoryItem {
+  id?: string;
+  name: string;
+  slug?: string;
+  description?: string;
+  position?: number;
+  rank?: number;
+  active?: boolean;
+}
+
+export interface BackendServiceQuestionItem {
+  id?: string;
+  question: string;
+  type: "BOOLEAN" | "TEXT" | "SELECT";
+  options?: string[];
+  required?: boolean;
+  position?: number;
+  active?: boolean;
+}
 
 export interface BackendServiceItem {
   id?: string;
+  tradeId?: string;
   name: string;
   slug: string;
   description?: string;
   active?: boolean;
+  position?: number;
   rank?: number;
+  startingPriceKobo?: number;
+  subcategories?: BackendServiceSubcategoryItem[];
+  questions?: BackendServiceQuestionItem[];
 }
 
 export interface BackendTradeItem {
@@ -22,7 +52,8 @@ export interface BackendTradeItem {
   status?: "ACTIVE" | "INACTIVE" | "Active" | "Inactive";
   warrantyDays?: number;
   verificationRequirements?: string[];
-  subcategories?: BackendServiceItem[] | string[];
+  /** Legacy shape: a flat subcategory list or names. */
+  subcategories?: BackendServiceSubcategoryItem[] | string[];
   services?: BackendServiceItem[];
   activeWorkers?: number;
   activeWorkerCount?: number;
@@ -68,13 +99,119 @@ export interface PatchTradeConfigPayload {
   active: boolean;
   warrantyDays?: number;
   verificationRequirements?: string[];
-  subcategories: Array<{
+  subcategories?: Array<{
     id?: string;
     name: string;
     slug: string;
     description?: string;
+    position?: number;
     active?: boolean;
   }>;
+}
+
+export interface SaveServicePayload {
+  id?: string;
+  tradeId: string;
+  name: string;
+  slug: string;
+  description?: string;
+  active?: boolean;
+  position?: number;
+  startingPriceKobo?: number;
+}
+
+export interface ServiceSubcategoryPayload {
+  id?: string;
+  name: string;
+  slug: string;
+  description?: string;
+  position: number;
+  active: boolean;
+}
+
+export interface ServiceQuestionPayload {
+  id?: string;
+  question: string;
+  type: "BOOLEAN" | "TEXT" | "SELECT";
+  options: string[];
+  required: boolean;
+  position: number;
+  active: boolean;
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+export function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+function normalisePosition(raw: number | undefined, fallback: number): number {
+  return typeof raw === "number" && !Number.isNaN(raw) ? raw : fallback;
+}
+
+function unwrapService(
+  response: BackendServiceItem | { service?: BackendServiceItem; item?: BackendServiceItem }
+): BackendServiceItem {
+  if ("service" in response && response.service) return response.service;
+  if ("item" in response && response.item) return response.item;
+  return response as BackendServiceItem;
+}
+
+function unwrapTrade(
+  response: BackendTradeItem | { trade?: BackendTradeItem; item?: BackendTradeItem }
+): BackendTradeItem {
+  if ("trade" in response && response.trade) return response.trade;
+  if ("item" in response && response.item) return response.item;
+  return response as BackendTradeItem;
+}
+
+export function mapBackendServiceToAdminService(
+  item: BackendServiceItem,
+  fallbackPosition = 1
+): AdminService {
+  const hasDetails = item.subcategories !== undefined || item.questions !== undefined;
+
+  const subcategories: AdminServiceSubcategory[] = (item.subcategories || [])
+    .map((sub, index) => ({
+      id: sub.id,
+      name: sub.name,
+      slug: sub.slug || slugify(sub.name),
+      description: sub.description,
+      position: normalisePosition(sub.position ?? sub.rank, index + 1),
+      active: sub.active !== false,
+    }))
+    .sort((a, b) => a.position - b.position);
+
+  const questions: AdminServiceQuestion[] = (item.questions || [])
+    .map((question, index) => ({
+      id: question.id,
+      question: question.question,
+      type: question.type || "TEXT",
+      options: question.options ?? [],
+      required: question.required ?? false,
+      position: normalisePosition(question.position, index + 1),
+      active: question.active !== false,
+    }))
+    .sort((a, b) => a.position - b.position);
+
+  return {
+    id: item.id,
+    tradeId: item.tradeId,
+    name: item.name,
+    slug: item.slug || slugify(item.name),
+    description: item.description,
+    position: normalisePosition(item.position ?? item.rank, fallbackPosition),
+    active: item.active !== false,
+    startingPriceKobo: item.startingPriceKobo,
+    hasDetails,
+    subcategories,
+    questions,
+  };
 }
 
 // ============================================================================
@@ -94,38 +231,56 @@ export function mapBackendTradeToAdminTrade(item: BackendTradeItem): AdminTradeC
   const demand: "High" | "Medium" | "Low" =
     rawDemand === "HIGH" ? "High" : rawDemand === "LOW" ? "Low" : "Medium";
 
-  // Normalize Subcategories
-  const subcategoryList = item.services || item.subcategories || [];
-  const subcategoryNames: string[] = [];
-  const subcategoryDetails: AdminTradeSubcategory[] = [];
+  // Normalize Services. The API may expose the hierarchy as `services`; older
+  // responses used a flat `subcategories` list, so synthesize one service.
+  let services: AdminService[] = (item.services || []).map((service, index) =>
+    mapBackendServiceToAdminService(service, index + 1)
+  );
 
-  subcategoryList.forEach((sub, idx) => {
-    if (typeof sub === "string") {
-      subcategoryNames.push(sub);
-      subcategoryDetails.push({
-        name: sub,
-        slug: sub.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
-        rank: idx + 1,
-      });
-    } else if (typeof sub === "object" && sub !== null) {
-      if (sub.active !== false) {
-        subcategoryNames.push(sub.name);
-      }
-      subcategoryDetails.push({
-        id: sub.id,
-        name: sub.name,
-        slug: sub.slug || sub.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
-        rank: sub.rank || idx + 1,
-      });
-    }
-  });
+  if (services.length === 0 && Array.isArray(item.subcategories) && item.subcategories.length > 0) {
+    const legacySubcategories: BackendServiceSubcategoryItem[] = item.subcategories.map(
+      (sub, index) =>
+        typeof sub === "string"
+          ? { name: sub, slug: slugify(sub), position: index + 1, active: true }
+          : sub
+    );
+
+    services = [
+      {
+        name: item.name,
+        slug: slugify(item.name),
+        position: 1,
+        active: true,
+        hasDetails: true,
+        subcategories: legacySubcategories.map((sub, index) => ({
+          id: sub.id,
+          name: sub.name,
+          slug: sub.slug || slugify(sub.name),
+          description: sub.description,
+          position: normalisePosition(sub.position ?? sub.rank, index + 1),
+          active: sub.active !== false,
+        })),
+        questions: [],
+      },
+    ];
+  }
+
+  services = services
+    .slice()
+    .sort((a, b) => a.position - b.position)
+    .map((service, index) => ({ ...service, position: index + 1 }));
+
+  const serviceNames = services.filter((s) => s.active).map((s) => s.name);
 
   const activeWorkers = item.activeWorkers ?? item.activeWorkerCount ?? 0;
   const jobs30d = item.jobs30d ?? item.jobsLast30Days ?? 0;
 
   // Normalize Average Job Value (kobo)
   let avgJobValueKobo = 0;
-  const rawAvg = (item as any).averageJobValueKobo ?? item.avgJobValueKobo ?? item.avgJobValue;
+  const rawAvg =
+    (item as { averageJobValueKobo?: number }).averageJobValueKobo ??
+    item.avgJobValueKobo ??
+    item.avgJobValue;
   if (rawAvg !== undefined) {
     avgJobValueKobo = typeof rawAvg === "string" ? parseInt(rawAvg, 10) : rawAvg;
   }
@@ -144,8 +299,8 @@ export function mapBackendTradeToAdminTrade(item: BackendTradeItem): AdminTradeC
   return {
     id: item.id,
     name: item.name,
-    subcategories: subcategoryNames.length > 0 ? subcategoryNames : [item.name],
-    subcategoryDetails,
+    services,
+    serviceNames,
     warrantyDays: item.warrantyDays ?? 14,
     activeWorkers,
     jobs30d,
@@ -154,7 +309,10 @@ export function mapBackendTradeToAdminTrade(item: BackendTradeItem): AdminTradeC
     jobsPerWorker,
     status,
     commissionOverride,
-    verificationRequirements: item.verificationRequirements || ["NIN slip", "Trade test certificate"],
+    verificationRequirements: item.verificationRequirements || [
+      "NIN slip",
+      "Trade test certificate",
+    ],
     deactivationReason: item.deactivationReason,
   };
 }
@@ -164,7 +322,7 @@ export function mapBackendTradeToAdminTrade(item: BackendTradeItem): AdminTradeC
 // ============================================================================
 
 /**
- * 1. List trades with subcategories & metrics
+ * 1. List trades with services & metrics
  * GET /api/v1/admin/trades?q=&status=ACTIVE|INACTIVE&limit=&cursor=
  */
 export async function getAdminTradesApi(
@@ -176,9 +334,12 @@ export async function getAdminTradesApi(
   if (params?.limit) queryParams.limit = params.limit;
   if (params?.cursor) queryParams.cursor = params.cursor;
 
-  const res = await apiClient.get<BackendTradesListResponse | BackendTradeItem[]>("/admin/trades", {
-    params: queryParams,
-  });
+  const res = await apiClient.get<BackendTradesListResponse | BackendTradeItem[]>(
+    "/admin/trades",
+    {
+      params: queryParams,
+    }
+  );
 
   if (Array.isArray(res)) {
     return {
@@ -200,7 +361,10 @@ export async function getAdminTradesApi(
  * GET /api/v1/admin/trades/{tradeId}
  */
 export async function getAdminTradeDetailApi(tradeId: string): Promise<BackendTradeItem> {
-  return apiClient.get<BackendTradeItem>(`/admin/trades/${encodeURIComponent(tradeId)}`);
+  const res = await apiClient.get<
+    BackendTradeItem | { trade?: BackendTradeItem; item?: BackendTradeItem }
+  >(`/admin/trades/${encodeURIComponent(tradeId)}`);
+  return unwrapTrade(res);
 }
 
 /**
@@ -220,34 +384,81 @@ export async function exportAdminTradesCsvApi(): Promise<Blob> {
 export async function createOrUpdateTradeApi(
   payload: CreateTradePayload
 ): Promise<BackendTradeItem> {
-  return apiClient.post<BackendTradeItem>("/admin/trades", payload);
+  const res = await apiClient.post<
+    BackendTradeItem | { trade?: BackendTradeItem; item?: BackendTradeItem },
+    CreateTradePayload
+  >("/admin/trades", payload);
+  return unwrapTrade(res);
 }
 
 /**
- * 5. Replaces trade configuration and subcategory list
+ * 5. Replaces trade configuration (legacy flat subcategory list)
  * PATCH /api/v1/admin/trades/{tradeId}/config
  */
 export async function patchTradeConfigApi(
   tradeId: string,
   payload: PatchTradeConfigPayload
 ): Promise<BackendTradeItem> {
-  return apiClient.patch<BackendTradeItem>(
-    `/admin/trades/${encodeURIComponent(tradeId)}/config`,
-    payload
-  );
+  const res = await apiClient.patch<
+    BackendTradeItem | { trade?: BackendTradeItem; item?: BackendTradeItem },
+    PatchTradeConfigPayload
+  >(`/admin/trades/${encodeURIComponent(tradeId)}/config`, payload);
+  return unwrapTrade(res);
 }
 
 /**
- * 6. Create or update a subcategory standalone
+ * 6. Get a service (with subcategories & additional questions)
+ * GET /api/v1/admin/services/{serviceId}
+ */
+export async function getAdminServiceDetailApi(serviceId: string): Promise<BackendServiceItem> {
+  const res = await apiClient.get<
+    BackendServiceItem | { service?: BackendServiceItem; item?: BackendServiceItem }
+  >(`/admin/services/${encodeURIComponent(serviceId)}`);
+  return unwrapService(res);
+}
+
+/**
+ * 7. Create or update a service under a trade
  * POST /api/v1/admin/services
  */
-export async function createOrUpdateServiceApi(payload: {
-  id?: string;
-  tradeId: string;
-  name: string;
-  slug: string;
-  description?: string;
-  active?: boolean;
-}): Promise<BackendServiceItem> {
-  return apiClient.post<BackendServiceItem>("/admin/services", payload);
+export async function createOrUpdateServiceApi(
+  payload: SaveServicePayload
+): Promise<BackendServiceItem> {
+  const res = await apiClient.post<
+    BackendServiceItem | { service?: BackendServiceItem; item?: BackendServiceItem },
+    SaveServicePayload
+  >("/admin/services", payload);
+  return unwrapService(res);
+}
+
+/**
+ * 8. Replace a service's subcategories.
+ * Omitted subcategories are deactivated by the backend.
+ * PATCH /api/v1/admin/services/{serviceId}/subcategories
+ */
+export async function patchServiceSubcategoriesApi(
+  serviceId: string,
+  subcategories: ServiceSubcategoryPayload[]
+): Promise<BackendServiceItem> {
+  const res = await apiClient.patch<
+    BackendServiceItem | { service?: BackendServiceItem; item?: BackendServiceItem },
+    { subcategories: ServiceSubcategoryPayload[] }
+  >(`/admin/services/${encodeURIComponent(serviceId)}/subcategories`, { subcategories });
+  return unwrapService(res);
+}
+
+/**
+ * 9. Replace a service's additional questions.
+ * Omitted questions are deactivated by the backend.
+ * PATCH /api/v1/admin/services/{serviceId}/questions
+ */
+export async function patchServiceQuestionsApi(
+  serviceId: string,
+  questions: ServiceQuestionPayload[]
+): Promise<BackendServiceItem> {
+  const res = await apiClient.patch<
+    BackendServiceItem | { service?: BackendServiceItem; item?: BackendServiceItem },
+    { questions: ServiceQuestionPayload[] }
+  >(`/admin/services/${encodeURIComponent(serviceId)}/questions`, { questions });
+  return unwrapService(res);
 }

@@ -355,6 +355,13 @@ export interface ArtisanOfferSummary {
   expiresAt: string;
 }
 
+export interface ArtisanJobQuestionAnswer {
+  id: string | null;
+  question: string;
+  type: string;
+  answer: string | boolean;
+}
+
 export interface ArtisanJobListItem {
   id: string;
   title: string;
@@ -364,8 +371,11 @@ export interface ArtisanJobListItem {
   urgency: JobUrgency;
   budgetMinimum?: MonetaryString;
   budgetMaximum?: MonetaryString;
-  preferredStart?: string;
-  preferredEnd?: string;
+  preferredStart?: string | null;
+  preferredEnd?: string | null;
+  customTime?: string | null;
+  subcategory?: { id: string; name: string; slug?: string } | null;
+  questions?: ArtisanJobQuestionAnswer[];
   createdAt: string;
   expiresAt?: string;
   service?: { id: string; name: string };
@@ -389,7 +399,7 @@ export interface ArtisanJobsFeedResponse {
 }
 
 export interface ArtisanJobDetail extends ArtisanJobListItem {
-  answers?: Record<string, any>;
+  answers?: Record<string, string | boolean>;
   bookingId?: string | null;
   allowedActions: ArtisanJobAllowedActions;
   restrictionReason?: string | null;
@@ -410,8 +420,14 @@ export interface ArtisanRequestsResponse {
     id: string;
     jobId?: string | null;
     title: string;
+    task?: string;
     service?: { id: string; name: string } | null;
     serviceName?: string;
+    subcategory?: { id: string; name: string; slug?: string } | null;
+    customTime?: string | null;
+    preferredStart?: string | null;
+    preferredEnd?: string | null;
+    questions?: ArtisanJobQuestionAnswer[];
     customer: ArtisanJobCustomerSummary;
     budget?: MonetaryString;
     budgetMinimum?: MonetaryString | null;

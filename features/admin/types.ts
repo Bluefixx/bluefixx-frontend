@@ -734,20 +734,50 @@ export interface AdminTrainingRefund {
 // Platform Management Modules Contracts
 // ==========================================
 
-export interface AdminTradeSubcategory {
+export type AdminQuestionType = "BOOLEAN" | "TEXT" | "SELECT";
+
+export interface AdminServiceQuestion {
+  id?: string;
+  question: string;
+  type: AdminQuestionType;
+  options: string[];
+  required: boolean;
+  position: number;
+  active: boolean;
+}
+
+export interface AdminServiceSubcategory {
   id?: string;
   name: string;
   slug: string;
-  rank: number;
   description?: string;
-  active?: boolean;
+  position: number;
+  active: boolean;
+}
+
+export interface AdminService {
+  id?: string;
+  tradeId?: string;
+  name: string;
+  slug: string;
+  description?: string;
+  position: number;
+  active: boolean;
+  startingPriceKobo?: number;
+  /** True when the API response included nested subcategories/questions. */
+  hasDetails?: boolean;
+  /** True when an edit attempt could not load this service's nested data. */
+  detailsUnavailable?: boolean;
+  subcategories: AdminServiceSubcategory[];
+  questions: AdminServiceQuestion[];
 }
 
 export interface AdminTradeCategory {
   id: string;
   name: string;
-  subcategories: string[];
-  subcategoryDetails?: AdminTradeSubcategory[];
+  services: AdminService[];
+  /** Active service names, kept for compact table/CSV display. */
+  serviceNames: string[];
   warrantyDays?: number;
   activeWorkers: number;
   jobs30d: number;

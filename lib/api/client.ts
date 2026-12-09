@@ -31,6 +31,50 @@ export function setOnAuthFailure(callback: () => void) {
   onAuthFailureCallback = callback;
 }
 
+// ── Shared Refresh (single-flight) ────────────────────────────
+export interface RefreshSessionResponse {
+  accessToken: string;
+  tokenType?: string;
+  expiresIn?: number;
+}
+
+let inflightRefresh: Promise<RefreshSessionResponse> | null = null;
+
+/**
+ * Refresh the access token exactly once across the whole app.
+ *
+ * Refresh tokens are single-use with replay revocation on the backend, so two
+ * concurrent `/auth/refresh` calls would rotate the token twice and the loser
+ * would receive `401 REFRESH_INVALID`. Both the response interceptor and the
+ * AuthProvider bootstrap refresh MUST go through this single in-flight promise.
+ */
+export function refreshAccessToken(): Promise<RefreshSessionResponse> {
+  if (!inflightRefresh) {
+    inflightRefresh = axios
+      .post<RefreshSessionResponse>(
+        `${BASE_URL}/auth/refresh`,
+        {},
+        {
+          timeout: 15000,
+          withCredentials: true,
+          headers: {
+            "X-Requested-With": "XMLHttpRequest",
+          },
+        }
+      )
+      .then((response) => {
+        if (response.data?.accessToken) {
+          setAccessToken(response.data.accessToken);
+        }
+        return response.data;
+      })
+      .finally(() => {
+        inflightRefresh = null;
+      });
+  }
+  return inflightRefresh;
+}
+
 // ── Custom ApiError Class ─────────────────────────────────────
 export class ApiError extends Error {
   public code: string;
@@ -123,24 +167,9 @@ axiosInstance.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const refreshResponse = await axios.post<{
-          accessToken: string;
-          tokenType: string;
-          expiresIn: number;
-        }>(
-          `${BASE_URL}/auth/refresh`,
-          {},
-          {
-            timeout: 15000,
-            withCredentials: true,
-            headers: {
-              "X-Requested-With": "XMLHttpRequest",
-            },
-          }
-        );
+        const refreshResponse = await refreshAccessToken();
 
-        const newAccessToken = refreshResponse.data.accessToken;
-        setAccessToken(newAccessToken);
+        const newAccessToken = refreshResponse.accessToken;
         processQueue(null, newAccessToken);
 
         if (originalRequest.headers) {

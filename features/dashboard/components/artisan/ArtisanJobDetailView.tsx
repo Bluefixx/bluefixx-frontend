@@ -523,21 +523,23 @@ export function ArtisanJobDetailView({
           </div>
 
           {/* Card 3: Additional questions */}
-          <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-2xs space-y-3.5">
-            <h3 className="font-heading font-bold text-sm text-[#0F1115]">
-              Additional questions
-            </h3>
-            <div className="space-y-3">
-              {job.questions.map((q, idx) => (
-                <div key={idx} className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-neutral-500 font-medium max-w-[200px]">
-                    {q.question}
-                  </span>
-                  <span className="font-bold text-neutral-900">{q.answer}</span>
-                </div>
-              ))}
+          {job.questions.length > 0 && (
+            <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-2xs space-y-3.5">
+              <h3 className="font-heading font-bold text-sm text-[#0F1115]">
+                Additional questions
+              </h3>
+              <div className="space-y-3">
+                {job.questions.map((q, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-xs sm:text-sm">
+                    <span className="text-neutral-500 font-medium max-w-[200px]">
+                      {q.question}
+                    </span>
+                    <span className="font-bold text-neutral-900">{q.answer}</span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Card 4: Area & Distance Card */}
           <div className="bg-white rounded-3xl p-6 border border-neutral-200/80 shadow-2xs space-y-3">

@@ -2,11 +2,26 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-12-08 (Role-switch routing fix, branded loader rollout & Post-a-Job gating)*
+*Last updated: 2026-12-09 (Ops taxonomy reworked for services, subcategories & questions)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Operations Console — Services, Subcategories & Additional Questions (`OpsCategoriesView.tsx`, `OpsCreateTradeModal.tsx`, `lib/api/admin-categories.ts`, `features/admin/types.ts`)**:
+  - `AdminTradeCategory` now carries `services: AdminService[]`, and each service carries `subcategories` + `questions` with `position` / `active` state (matching the backend trade → service hierarchy).
+  - `mapBackendTradeToAdminTrade` maps nested `trade.services` and keeps a legacy flat-`subcategories` fallback; `mapBackendServiceToAdminService` is exported for detail hydration.
+  - Added typed clients for `GET /admin/services/{id}`, `POST /admin/services`, `PATCH /admin/services/{id}/subcategories`, and `PATCH /admin/services/{id}/questions`.
+  - The Ops trade modal now creates/edits trade metadata **and** manages services inline: reorder/activate services, reorder/activate subcategories with editable slugs, and add/reorder/edit/remove additional questions (`BOOLEAN` / `TEXT` / `SELECT`, options, required, position, active).
+  - Edit opens the full hierarchy: the trade detail is fetched first and any service without nested data is hydrated via `GET /admin/services/{id}`.
+  - Removed services are deactivated (`active: false`) rather than deleted; omitting a subcategory/question from its replace payload lets the backend deactivate it.
+  - The trade table/CSV now display active service names and the search placeholder reads "Trade or service".
+  - `npx tsc --noEmit` verified **0 errors**.
+- [x] **Dynamic Service Subcategories, Additional Questions, Custom Time & Refresh Hardening (`PostJobWizard.tsx`, `ArtisanFindJobsView.tsx`, `ArtisanHomeView.tsx`, `ArtisanJobsListView.tsx`, `ArtisanJobDetailView.tsx`, `JobPostingsView.tsx`, `lib/api/client.ts`, `types/customer.ts`, `types/artisan.ts`)**:
+  - **Dynamic subcategories**: Post-a-Job Step 2 now renders `service.subcategories` from `/catalog` (active, position-ordered) instead of the hardcoded plumbing list, stores `subcategoryId`, and falls back to a free-text task input when a service has no subcategories.
+  - **Dynamic additional questions**: Step 4 renders `service.questions` (`BOOLEAN` / `TEXT` / `SELECT`), enforces `required` answers before Continue, hides the section when empty, and the review step reflects the entered answers. Artisan job list/home/detail views render backend `job.questions` (booleans as Yes/No) and hide the card when empty.
+  - **Custom time**: the wizard sends `customTime` and null `preferredStart`/`preferredEnd` when the customer types a custom time; artisan/job list views display `customTime` first and fall back to the formatted preferred window. Customer `JobPostingsView` shows "As requested" + the custom text.
+  - **Refresh hardening**: added a single-flight `refreshAccessToken()` in `lib/api/client.ts` shared by the 401 interceptor and `AuthProvider` bootstrap, preventing concurrent single-use refresh-token rotation (`401 REFRESH_INVALID`) on cross-origin refresh and role switches. Documented as ADR-006.
+  - `npx tsc --noEmit` verified **0 errors**.
 - [x] **Role-Switch Routing Fix, Branded Loader Rollout & Post-a-Job Gating (`AuthProvider.tsx`, `app/(artisan)/artisan/page.tsx`, `UserRoleSwitcherModal.tsx`, `DashboardHeader.tsx`, `BluefixxLoader.tsx`, `PostJobWizard.tsx`)**:
   - **Artisan → Customer switch**: removed the `bluefixx_active_role` cookie write from `AuthProvider.setUser` (it used the account's primary role and could clobber a switch), removed the forced `setActiveRole("artisan")` on the `/artisan` route, and switched all role-switch flows to a hard `window.location.assign(redirectPath)` so middleware re-reads the fresh role cookie and stale prefetched redirects cannot replay. Sidebar and dashboard content now change together.
   - **Branded loader everywhere**: `BluefixxLoader` now replaces "Loading..." text across customer, artisan, talent and ops `Suspense` fallbacks and async views. Added a `compact` prop for inline/drawer usage. Pagination "Loading more..." and the admin role `<option>` remain text micro-states.

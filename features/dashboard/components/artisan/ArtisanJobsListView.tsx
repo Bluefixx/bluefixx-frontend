@@ -68,6 +68,25 @@ function formatShortDate(iso?: string | null): string {
   });
 }
 
+function formatPreferredWindow(
+  start?: string | null,
+  end?: string | null
+): string {
+  const formatTime = (iso?: string | null) => {
+    if (!iso) return "";
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return parsed.toLocaleTimeString("en-NG", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  };
+  const startLabel = formatTime(start);
+  const endLabel = formatTime(end);
+  if (startLabel && endLabel) return `${startLabel} – ${endLabel}`;
+  return startLabel || endLabel || "Flexible";
+}
+
 function formatBookingStageLabel(status: string): string {
   switch (status) {
     case "AWAITING_PAYMENT":
@@ -111,14 +130,20 @@ function mapRequestToJobDetail(
     code: `BFX-${(item.jobId || item.id).slice(0, 6).toUpperCase()}`,
     title: item.title,
     category: serviceName,
-    subCategory: serviceName,
+    subCategory: item.subcategory?.name || serviceName,
     postedTime: `Posted ${createdLabel}`,
     isUrgent: isEmergency,
     status: isEmergency ? "Emergency" : item.status || "Pending",
     description: `${serviceName} request from ${item.customer?.displayName || "Customer"}.`,
-    service: serviceName || item.title,
-    date: createdLabel,
-    time: "Flexible",
+    service: item.subcategory?.name
+      ? `${serviceName} · ${item.subcategory.name}`
+      : serviceName || item.title,
+    date: item.customTime
+      ? "As requested"
+      : item.preferredStart
+      ? formatShortDate(item.preferredStart)
+      : createdLabel,
+    time: item.customTime || formatPreferredWindow(item.preferredStart, item.preferredEnd),
     budget: budgetLabel,
     urgency: isEmergency ? "Urgent" : "Standard",
     customerName: item.customer?.displayName || "Customer",
@@ -128,7 +153,15 @@ function mapRequestToJobDetail(
     photoUrl: "",
     photoCaption: "",
     audioDuration: "",
-    questions: [],
+    questions: (item.questions ?? []).map((q) => ({
+      question: q.question,
+      answer:
+        typeof q.answer === "boolean"
+          ? q.answer
+            ? "Yes"
+            : "No"
+          : String(q.answer ?? "—"),
+    })),
   };
 }
 

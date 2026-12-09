@@ -16,12 +16,41 @@ export interface CustomerDashboardResponse {
 }
 
 // ── Catalog & Services ───────────────────────────────────────
+export interface ServiceSubcategory {
+  id: string;
+  serviceId?: string;
+  name: string;
+  slug?: string;
+  position?: number;
+  active?: boolean;
+}
+
+export type ServiceQuestionType = "BOOLEAN" | "TEXT" | "SELECT";
+
+export interface ServiceQuestion {
+  id: string;
+  serviceId?: string;
+  question: string;
+  type: ServiceQuestionType;
+  options?: string[];
+  required?: boolean;
+  position?: number;
+  active?: boolean;
+}
+
 export interface ServiceItem {
   id: string;
   tradeId: string;
   name: string;
   active: boolean;
   startingPrice?: string;
+  slug?: string;
+  description?: string;
+  position?: number;
+  tradeName?: string;
+  category?: string;
+  subcategories?: ServiceSubcategory[];
+  questions?: ServiceQuestion[];
 }
 
 export interface TradeCategory {
@@ -111,12 +140,17 @@ export interface QuoteMaterialItem {
 export interface CreateQuoteRequest {
   artisanId: string;
   serviceId: string;
+  subcategoryId?: string | null;
   description: string;
   urgency: UrgencyLevel;
   addressId: string;
-  preferredStart: string; // ISO date-time
-  preferredEnd: string; // ISO date-time
+  /** Required unless `customTime` is provided (custom time overrides the window). */
+  preferredStart?: string | null; // ISO date-time
+  preferredEnd?: string | null; // ISO date-time
+  /** Free-form preferred visit time; overrides preferredStart/preferredEnd when set. */
+  customTime?: string | null;
   mediaIds: string[];
+  answers?: Record<string, string | boolean>;
   submit?: boolean;
 }
 
@@ -165,18 +199,31 @@ export interface QuoteResponse {
 // ── Jobs ─────────────────────────────────────────────────────
 export interface CreateJobRequest {
   serviceId: string;
+  /** UUID of the active service subcategory selected by the customer. */
+  subcategoryId?: string | null;
   title: string;
   task?: string;
   description: string;
   urgency: UrgencyLevel;
   addressId: string;
-  preferredStart: string;
-  preferredEnd: string;
+  /** Required unless `customTime` is provided (custom time overrides the window). */
+  preferredStart?: string | null;
+  preferredEnd?: string | null;
+  /** Free-form preferred visit time; overrides preferredStart/preferredEnd when set. */
+  customTime?: string | null;
   mediaIds?: string[];
   budgetMinimum?: number;
   budgetMaximum?: number;
-  answers?: Record<string, unknown>;
+  /** Keyed by question id (or question text). */
+  answers?: Record<string, string | boolean>;
   submit?: boolean;
+}
+
+export interface JobQuestionAnswer {
+  id: string | null;
+  question: string;
+  type: string;
+  answer: string | boolean;
 }
 
 export interface JobPost {
@@ -184,11 +231,21 @@ export interface JobPost {
   customerId: string;
   serviceId: string;
   title: string;
+  task?: string;
   description: string;
   urgency: string;
   status: "DRAFT" | "OPEN" | "BOOKED" | "EXPIRED" | "CANCELLED";
-  preferredStart: string;
-  preferredEnd: string;
+  subcategoryId?: string | null;
+  subcategory?: {
+    id: string;
+    name: string;
+    slug?: string;
+  } | null;
+  customTime?: string | null;
+  preferredStart?: string | null;
+  preferredEnd?: string | null;
+  questions?: JobQuestionAnswer[];
+  answers?: Record<string, string | boolean>;
   quotesCount?: number;
   createdAt: string;
 }

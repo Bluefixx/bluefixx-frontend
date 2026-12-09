@@ -46,3 +46,12 @@ This document tracks significant architectural decisions made in `bluefixx-front
 - **Context**: The existing Next.js setup uses `app/` at the root directory with `"paths": { "@/*": ["./*"] }`.
 - **Decision**: Maintain root `app/`, `components/`, `lib/`, `types/`, and `docs/` structure instead of forcing a migration to `src/`.
 - **Rationale**: Preserves working TypeScript path mappings and avoids breaking Next.js configuration or existing files unnecessarily.
+
+---
+
+## ADR-006: Single-Flight Auth Refresh Across Interceptor and Bootstrap
+- **Date**: 2026-12-09
+- **Status**: Accepted
+- **Context**: The backend rotates refresh tokens with replay revocation. The 401 response interceptor and `AuthProvider` bootstrap previously used separate locks, so they could issue two concurrent `POST /auth/refresh` calls; the loser received `401 REFRESH_INVALID` and the session was logged out.
+- **Decision**: Add `refreshAccessToken()` in `lib/api/client.ts` backed by one shared in-flight promise. Both the response interceptor and `refreshApi()` route through it.
+- **Rationale**: Guarantees exactly one refresh request per rotation window regardless of which subsystem triggers it, eliminating cross-origin/role-switch logout loops.

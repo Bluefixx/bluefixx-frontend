@@ -51,6 +51,26 @@ interface ArtisanHomeViewProps {
   initialVerificationState?: ArtisanVerificationState;
 }
 
+/** Format a preferred visit window, used when no free-form custom time is set. */
+function formatPreferredWindow(
+  start?: string | null,
+  end?: string | null
+): string {
+  const formatTime = (iso?: string | null) => {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleTimeString("en-NG", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  };
+  const startLabel = formatTime(start);
+  const endLabel = formatTime(end);
+  if (startLabel && endLabel) return `${startLabel} – ${endLabel}`;
+  return startLabel || endLabel || "Flexible";
+}
+
 function ArtisanHomeViewContent({
   onSwitchToCustomer,
   onOpenRoleSwitcher,
@@ -226,14 +246,18 @@ function ArtisanHomeViewContent({
             code: `BFX-${it.id.slice(0, 5).toUpperCase()}`,
             title: it.title || it.service?.name || "Service Request",
             category: it.trade?.name || it.service?.name || "Service",
-            subCategory: it.service?.name || "General",
+            subCategory: it.subcategory?.name || it.service?.name || "General",
             postedTime: it.createdAt ? new Date(it.createdAt).toLocaleDateString() : "Recent",
             isUrgent: it.urgency === "EMERGENCY" || it.urgency === "WITHIN_TWO_DAYS",
             status: "Receiving Quotes",
             description: it.description || "",
-            service: `${it.trade?.name || "Trade"} · ${it.service?.name || "Service"}`,
-            date: it.preferredStart ? new Date(it.preferredStart).toLocaleDateString() : "Flexible",
-            time: "Morning · 9am - 1pm",
+            service: `${it.trade?.name || "Trade"} · ${it.subcategory?.name || it.service?.name || "Service"}`,
+            date: it.customTime
+              ? "As requested"
+              : it.preferredStart
+              ? new Date(it.preferredStart).toLocaleDateString()
+              : "Flexible",
+            time: it.customTime || formatPreferredWindow(it.preferredStart, it.preferredEnd),
             budget: budgetStr,
             urgency: it.urgency || "STANDARD",
             customerName: it.customer?.displayName || "Customer",
@@ -243,7 +267,15 @@ function ArtisanHomeViewContent({
             photoUrl: it.media?.[0]?.url || "/images/workers.png",
             photoCaption: "",
             audioDuration: "",
-            questions: [],
+            questions: (it.questions ?? []).map((q) => ({
+              question: q.question,
+              answer:
+                typeof q.answer === "boolean"
+                  ? q.answer
+                    ? "Yes"
+                    : "No"
+                  : String(q.answer ?? "—"),
+            })),
           };
         });
         setRecommendedJobs(mapped);

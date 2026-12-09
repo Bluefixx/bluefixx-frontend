@@ -6,8 +6,11 @@ import { formatNaira } from "@/lib/utils/currency";
 import { AdminTradeCategory } from "../types";
 import {
   getAdminTradesApi,
+  getAdminTradeDetailApi,
+  getAdminServiceDetailApi,
   createOrUpdateTradeApi,
   mapBackendTradeToAdminTrade,
+  mapBackendServiceToAdminService,
   exportAdminTradesCsvApi,
 } from "@/lib/api/admin-categories";
 import { OpsDropdown, OpsDropdownOption } from "./OpsDropdown";
@@ -35,6 +38,7 @@ export function OpsCategoriesView() {
   // Modals state
   const [selectedTradeForEdit, setSelectedTradeForEdit] = useState<AdminTradeCategory | null>(null);
   const [isCreateOrEditOpen, setIsCreateOrEditOpen] = useState(false);
+  const [isLoadingEdit, setIsLoadingEdit] = useState(false);
 
   const [selectedTradeForInactivate, setSelectedTradeForInactivate] = useState<AdminTradeCategory | null>(null);
   const [isInactivateOpen, setIsInactivateOpen] = useState(false);
@@ -108,7 +112,60 @@ export function OpsCategoriesView() {
     setRefreshTrigger((prev) => prev + 1);
   };
 
-  const handleConfirmInactivate = async (tradeId: string, reason: string) => {
+  // Pull the full service hierarchy (subcategories + questions) before editing.
+  const handleOpenEdit = async (trade: AdminTradeCategory) => {
+    setIsLoadingEdit(true);
+    try {
+      const detail = await getAdminTradeDetailApi(trade.id);
+      const mapped = mapBackendTradeToAdminTrade(detail);
+
+      if (detail.services && detail.services.length > 0) {
+        let hydrationFailed = false;
+        const hydratedServices = await Promise.all(
+          mapped.services.map(async (service) => {
+            if (!service.id || service.hasDetails) return service;
+            try {
+              const serviceDetail = await getAdminServiceDetailApi(service.id);
+              return mapBackendServiceToAdminService(serviceDetail, service.position);
+            } catch (err: unknown) {
+              console.warn(`Could not load service ${service.id}:`, err);
+              hydrationFailed = true;
+              return { ...service, detailsUnavailable: true };
+            }
+          })
+        );
+        if (hydrationFailed) {
+          toast.error(
+            "Some service details could not be loaded. Reopen the editor before changing those services."
+          );
+        }
+        setSelectedTradeForEdit({ ...mapped, services: hydratedServices });
+      } else {
+        setSelectedTradeForEdit({
+          ...mapped,
+          services: trade.services.map((service) => ({
+            ...service,
+            detailsUnavailable: !service.hasDetails,
+          })),
+        });
+      }
+    } catch (err: unknown) {
+      console.warn("Could not load full trade detail; using list data:", err);
+      setSelectedTradeForEdit({
+        ...trade,
+        services: trade.services.map((service) => ({
+          ...service,
+          detailsUnavailable: !service.hasDetails,
+        })),
+      });
+      toast.error("Could not load the full service hierarchy. Showing cached data.");
+    } finally {
+      setIsLoadingEdit(false);
+      setIsCreateOrEditOpen(true);
+    }
+  };
+
+  const handleConfirmInactivate = async (tradeId: string, _reason: string) => {
     const target = trades.find((t) => t.id === tradeId);
     if (!target) return;
     try {
@@ -152,7 +209,7 @@ export function OpsCategoriesView() {
       }
       const headers = [
         "Trade",
-        "Subcategories",
+        "Services",
         "Warranty (Days)",
         "Active Workers",
         "Jobs (30d)",
@@ -162,7 +219,7 @@ export function OpsCategoriesView() {
       ];
       const rows = displayedTrades.map((t) => [
         t.name,
-        `"${t.subcategories.join("; ")}"`,
+        `"${t.serviceNames.join("; ")}"`,
         t.warrantyDays || 14,
         t.activeWorkers,
         t.jobs30d,
@@ -213,7 +270,8 @@ export function OpsCategoriesView() {
             Trades and categories
           </h1>
           <p className="text-xs text-neutral-500 mt-0.5">
-            The taxonomy that drives matching, verification requirements and commission. Demand signals show where supply is short.
+            The taxonomy that drives matching, verification requirements and commission. Each trade
+            holds the services, subcategories and extra questions customers see when posting a job.
           </p>
         </div>
 
@@ -241,7 +299,7 @@ export function OpsCategoriesView() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Trade or subcategory"
+              placeholder="Trade or service"
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-neutral-200 bg-white text-xs text-neutral-800 placeholder-neutral-400 focus:outline-none focus:border-[#001B40]"
             />
           </div>
@@ -359,7 +417,9 @@ export function OpsCategoriesView() {
                         {t.name}
                       </span>
                       <span className="text-[11px] text-neutral-500 font-normal line-clamp-1 mt-0.5">
-                        {t.subcategories.join(", ")}
+                        {t.serviceNames.length > 0
+                          ? t.serviceNames.join(", ")
+                          : "No active services configured"}
                       </span>
                     </td>
 
@@ -423,14 +483,12 @@ export function OpsCategoriesView() {
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedTradeForEdit(t);
-                            setIsCreateOrEditOpen(true);
-                          }}
-                          className="px-2.5 py-1 rounded-lg border border-neutral-300 text-[11px] font-bold text-neutral-700 hover:bg-neutral-100 flex items-center gap-1 cursor-pointer"
+                          disabled={isLoadingEdit}
+                          onClick={() => handleOpenEdit(t)}
+                          className="px-2.5 py-1 rounded-lg border border-neutral-300 text-[11px] font-bold text-neutral-700 hover:bg-neutral-100 flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <span>✎</span>
-                          <span>Edit</span>
+                          <span>{isLoadingEdit ? "Loading…" : "Edit"}</span>
                         </button>
 
                         <button

@@ -22,6 +22,26 @@ function parseDistanceKm(distance: string): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/** Format a preferred visit window, or ALWAYS return the customer's free-form custom time. */
+function formatPreferredWindow(
+  start?: string | null,
+  end?: string | null
+): string {
+  const formatTime = (iso?: string | null) => {
+    if (!iso) return "";
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return "";
+    return date.toLocaleTimeString("en-NG", {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  };
+  const startLabel = formatTime(start);
+  const endLabel = formatTime(end);
+  if (startLabel && endLabel) return `${startLabel} – ${endLabel}`;
+  return startLabel || endLabel || "Flexible";
+}
+
 export function ArtisanFindJobsView({
   isVerified = false,
   onSelectJob,
@@ -135,14 +155,18 @@ export function ArtisanFindJobsView({
           code: `BFX-${it.id.slice(0, 5).toUpperCase()}`,
           title: it.title,
           category: it.trade?.name || it.service?.name || "Plumbing",
-          subCategory: it.service?.name || "Repair",
+          subCategory: it.subcategory?.name || it.service?.name || "Repair",
           postedTime: it.createdAt ? new Date(it.createdAt).toLocaleDateString() : "recently",
           isUrgent: it.urgency === "EMERGENCY" || it.urgency === "WITHIN_TWO_DAYS",
           status: "Receiving Quotes",
           description: it.description,
-          service: `${it.trade?.name || "Trade"} · ${it.service?.name || "Service"}`,
-          date: it.preferredStart ? new Date(it.preferredStart).toLocaleDateString() : "Flexible",
-          time: "Morning · 9am - 1pm",
+          service: `${it.trade?.name || "Trade"} · ${it.subcategory?.name || it.service?.name || "Service"}`,
+          date: it.customTime
+            ? "As requested"
+            : it.preferredStart
+            ? new Date(it.preferredStart).toLocaleDateString()
+            : "Flexible",
+          time: it.customTime || formatPreferredWindow(it.preferredStart, it.preferredEnd),
           budget: it.budgetMaximum
             ? `${formatNaira(it.budgetMinimum || 0, true)} - ${formatNaira(it.budgetMaximum, true)}`
             : "Flexible",
@@ -154,7 +178,15 @@ export function ArtisanFindJobsView({
           photoUrl: it.media?.[0]?.url || "",
           photoCaption: "",
           audioDuration: "",
-          questions: [],
+          questions: (it.questions ?? []).map((q) => ({
+            question: q.question,
+            answer:
+              typeof q.answer === "boolean"
+                ? q.answer
+                  ? "Yes"
+                  : "No"
+                : String(q.answer ?? "—"),
+          })),
           media: Array.isArray((it as any).media) ? (it as any).media : [],
           ownOffer: (it as any).ownOffer ?? null,
         }));

@@ -11,6 +11,29 @@ import { createJobApi, createSavedAddressApi, getCatalogApi, getSavedAddressesAp
 import { getCurrentAddressFromGps } from "@/lib/geolocation";
 import { UrgencyLevel } from "@/types/customer";
 
+interface CatalogSubcategory {
+  id: string;
+  name: string;
+  slug?: string;
+}
+
+interface CatalogQuestion {
+  id: string;
+  question: string;
+  type: "BOOLEAN" | "TEXT" | "SELECT";
+  options: string[];
+  required: boolean;
+}
+
+interface CatalogServiceOption {
+  id: string;
+  name: string;
+  tradeName: string;
+  categoryName: string;
+  subcategories: CatalogSubcategory[];
+  questions: CatalogQuestion[];
+}
+
 export default function PostJobWizard() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -32,6 +55,7 @@ export default function PostJobWizard() {
   // STEP 2 STATE: DETAILS
   // ════════════════════════════════════════════════════════════
   const [selectedTask, setSelectedTask] = useState("");
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState("");
   const [description, setDescription] = useState("");
   // Matches exact 4 pill options in screenshot media_1792089149636.png
   const [urgency, setUrgency] = useState<string>("Emergency, today");
@@ -58,9 +82,8 @@ export default function PostJobWizard() {
   // ════════════════════════════════════════════════════════════
   const [selectedBudgetOption, setSelectedBudgetOption] = useState<string>("₦100,000+");
   const [customBudget, setCustomBudget] = useState<string>("");
-  const [questionLeaking, setQuestionLeaking] = useState<"Yes" | "No">("No");
-  const [questionAccessible, setQuestionAccessible] = useState<"Yes" | "No">("No");
-  const [questionWaterSupply, setQuestionWaterSupply] = useState<"Yes" | "No">("No");
+  /** Answers keyed by question id (boolean for BOOLEAN, string otherwise). */
+  const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
 
   // ════════════════════════════════════════════════════════════
   // STEP 5 STATE: ADDRESS
@@ -98,13 +121,20 @@ export default function PostJobWizard() {
   const [mediaIds, setMediaIds] = useState<string[]>([]);
   const [voiceMediaId, setVoiceMediaId] = useState<string | null>(null);
   const [pendingUploads, setPendingUploads] = useState(0);
-  const [realServices, setRealServices] = useState<Array<{ id: string; name: string; tradeName: string; categoryName: string }>>([]);
+  const [realServices, setRealServices] = useState<CatalogServiceOption[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
 
   // Service lookup
-  const selectedService =
+  const selectedService: CatalogServiceOption =
     realServices.find((s) => s.id === selectedServiceId) ||
-    realServices[0] || { id: "", name: "Service", tradeName: "", categoryName: "Services" };
+    realServices[0] || {
+      id: "",
+      name: "Service",
+      tradeName: "",
+      categoryName: "Services",
+      subcategories: [],
+      questions: [],
+    };
 
   // Preferred-time values used by the review summary (always reflects user input)
   const customTimeTrimmed = customTime.trim();
@@ -126,7 +156,15 @@ export default function PostJobWizard() {
       case 3:
         return true; // Photos and voice note are optional
       case 4:
-        return Boolean(selectedBudgetOption) || customBudget.trim().length > 0;
+        return (
+          (Boolean(selectedBudgetOption) || customBudget.trim().length > 0) &&
+          selectedService.questions.every((q) => {
+            if (!q.required) return true;
+            const value = answers[q.id];
+            if (value === undefined) return false;
+            return typeof value === "boolean" ? true : value.trim().length > 0;
+          })
+        );
       case 5:
         return Boolean(selectedAddressId);
       case 6:
@@ -136,43 +174,100 @@ export default function PostJobWizard() {
     }
   };
 
-  const extractCatalogServices = (
-    data: unknown
-  ): Array<{ id: string; name: string; tradeName: string; categoryName: string }> => {
-    const flat: Array<{ id: string; name: string; tradeName: string; categoryName: string }> = [];
+  const extractCatalogServices = (data: unknown): CatalogServiceOption[] => {
+    type RawSubcategory = {
+      id?: string;
+      name?: string;
+      slug?: string;
+      position?: number;
+      active?: boolean;
+    };
+    type RawQuestion = {
+      id?: string;
+      question?: string;
+      type?: string;
+      options?: string[];
+      required?: boolean;
+      position?: number;
+      active?: boolean;
+    };
+    type RawService = {
+      id: string;
+      name: string;
+      tradeName?: string;
+      category?: string;
+      subcategories?: RawSubcategory[];
+      questions?: RawQuestion[];
+    };
+
+    const mapSubcategories = (raw?: RawSubcategory[]): CatalogSubcategory[] =>
+      Array.isArray(raw)
+        ? raw
+            .filter((s) => s && s.active !== false && typeof s.name === "string")
+            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+            .map((s, idx) => ({
+              id: s.id || s.slug || `${s.name}-${idx}`,
+              name: s.name as string,
+              slug: s.slug,
+            }))
+        : [];
+
+    const mapQuestions = (raw?: RawQuestion[]): CatalogQuestion[] =>
+      Array.isArray(raw)
+        ? raw
+            .filter((q) => q && q.active !== false && typeof q.question === "string")
+            .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+            .map((q, idx) => {
+              const rawType = String(q.type || "BOOLEAN").toUpperCase();
+              const type: CatalogQuestion["type"] =
+                rawType === "TEXT" || rawType === "SELECT" ? rawType : "BOOLEAN";
+              return {
+                id: q.id || `${type}-${idx}-${q.question}`,
+                question: q.question as string,
+                type,
+                options: Array.isArray(q.options) ? q.options : [],
+                required: Boolean(q.required),
+              };
+            })
+        : [];
+
+    const mapService = (
+      s: RawService,
+      tradeName: string,
+      categoryName: string
+    ): CatalogServiceOption => ({
+      id: s.id,
+      name: s.name,
+      tradeName: s.tradeName || tradeName,
+      categoryName: s.category || categoryName,
+      subcategories: mapSubcategories(s.subcategories),
+      questions: mapQuestions(s.questions),
+    });
+
+    const flat: CatalogServiceOption[] = [];
     const obj = data as {
-      services?: Array<{ id: string; name: string; tradeName?: string; category?: string }>;
-      trades?: Array<{ name?: string; category?: string; services?: Array<{ id: string; name: string }> }>;
+      services?: RawService[];
+      trades?: Array<{ name?: string; category?: string; services?: RawService[] }>;
     };
     if (Array.isArray(obj?.services)) {
       for (const s of obj.services) {
-        flat.push({
-          id: s.id,
-          name: s.name,
-          tradeName: s.tradeName || "",
-          categoryName: s.category || s.tradeName || "Services",
-        });
+        flat.push(mapService(s, "", s.tradeName || "Services"));
       }
       return flat;
     }
     if (Array.isArray(data)) {
-      for (const g of data as Array<{ name?: string; categoryName?: string; services?: Array<{ id: string; name: string }>; trades?: Array<{ name?: string; category?: string; services?: Array<{ id: string; name: string }> }> }>) {
+      for (const g of data as Array<{
+        name?: string;
+        categoryName?: string;
+        services?: RawService[];
+        trades?: Array<{ name?: string; category?: string; services?: RawService[] }>;
+      }>) {
         for (const s of g.services ?? []) {
-          flat.push({
-            id: s.id,
-            name: s.name,
-            tradeName: g.name || g.categoryName || "",
-            categoryName: g.categoryName || g.name || "Services",
-          });
+          flat.push(mapService(s, g.name || g.categoryName || "", g.categoryName || g.name || "Services"));
         }
         for (const t of g.trades ?? []) {
           for (const s of t.services ?? []) {
-            flat.push({
-              id: s.id,
-              name: s.name,
-              tradeName: t.name || "",
-              categoryName: t.category || t.name || "Services",
-            });
+            flat.push(mapService(s, t.name || "", t.category || t.name || "Services"));
           }
         }
       }
@@ -201,6 +296,14 @@ export default function PostJobWizard() {
       .catch(() => {})
       .finally(() => setIsLoadingCatalog(false));
   }, []);
+
+  // Reset task, subcategory, and question answers whenever the service changes,
+  // because subcategories and questions are scoped to a single service.
+  useEffect(() => {
+    setSelectedTask("");
+    setSelectedSubcategoryId("");
+    setAnswers({});
+  }, [selectedServiceId]);
 
   // Load user saved addresses from backend if available
   useEffect(() => {
@@ -313,6 +416,16 @@ export default function PostJobWizard() {
         now.getTime() + (startOffsetHours + 4) * 60 * 60 * 1000
       ).toISOString();
 
+      // `customTime` overrides the preset window on the backend. Send null
+      // preferredStart/preferredEnd so the two representations never conflict.
+      const hasCustomTime = customTimeTrimmed.length > 0;
+      const submittedAnswers = Object.fromEntries(
+        Object.entries(answers).filter(([, value]) => {
+          if (value === undefined) return false;
+          return typeof value === "boolean" ? true : value.trim().length > 0;
+        })
+      );
+
       const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       let catalogList = realServices;
       if (catalogList.length === 0) {
@@ -360,15 +473,19 @@ export default function PostJobWizard() {
         const created = await createJobApi(
           {
             serviceId: resolvedServiceId,
+            subcategoryId: selectedSubcategoryId || undefined,
             title: `${selectedService.name} - ${selectedTask}`,
+            task: selectedTask || undefined,
             description: description || `Request for ${selectedService.name} service.`,
             urgency: mappedUrgency,
             addressId: resolvedAddressId,
-            preferredStart,
-            preferredEnd,
+            preferredStart: hasCustomTime ? null : preferredStart,
+            preferredEnd: hasCustomTime ? null : preferredEnd,
+            customTime: hasCustomTime ? customTimeTrimmed : undefined,
             budgetMinimum: budgetKobo,
             budgetMaximum: Math.round(budgetKobo * 1.5),
             mediaIds: [...mediaIds, ...(voiceMediaId ? [voiceMediaId] : [])],
+            answers: Object.keys(submittedAnswers).length > 0 ? submittedAnswers : undefined,
             submit: true,
           },
           `job-${Date.now()}`
@@ -870,28 +987,46 @@ export default function PostJobWizard() {
                 <label className="block font-sans font-bold text-xs sm:text-sm text-[#0F1115] mb-2.5">
                   What do you need done?*
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    "Leak & burst pipe repair",
-                    "Water heater installation",
-                    "Full bathroom re-piping",
-                    "Pressure pump servicing",
-                    "Others",
-                  ].map((task) => (
-                    <button
-                      key={task}
-                      type="button"
-                      onClick={() => setSelectedTask(task)}
-                      className={`px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                        selectedTask === task
-                          ? "bg-[#001B40] text-white shadow-xs"
-                          : "bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50"
-                      }`}
-                    >
-                      {task}
-                    </button>
-                  ))}
-                </div>
+                {selectedService.subcategories.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {selectedService.subcategories.map((sub) => {
+                      const isSelected = selectedSubcategoryId === sub.id;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSubcategoryId(sub.id);
+                            setSelectedTask(sub.name);
+                          }}
+                          className={`px-4 py-2.5 rounded-full text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                            isSelected
+                              ? "bg-[#001B40] text-white shadow-xs"
+                              : "bg-white border border-neutral-300 text-neutral-700 hover:bg-neutral-50"
+                          }`}
+                        >
+                          {sub.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={selectedTask}
+                      onChange={(e) => {
+                        setSelectedTask(e.target.value);
+                        setSelectedSubcategoryId("");
+                      }}
+                      placeholder="e.g. Leak under the kitchen sink"
+                      className="w-full bg-white border border-neutral-300 rounded-2xl p-3.5 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#001B40] focus:ring-1 focus:ring-[#001B40]"
+                    />
+                    <p className="text-[11px] text-neutral-400">
+                      No preset tasks for this service yet — describe what you need done.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Description */}
@@ -1359,86 +1494,84 @@ export default function PostJobWizard() {
                   />
                 </div>
 
-                {/* Additional questions */}
-                <div className="pt-2">
-                  <h3 className="font-sans font-bold text-base text-[#0F1115] mb-1">
-                    Additional questions
-                  </h3>
-                  <p className="font-sans text-xs text-neutral-400 mb-4">
-                    Specific to {selectedService.name}. Answers appear on the listing artisans see.
-                  </p>
+                {/* Additional questions (service-specific, backend-configured) */}
+                {selectedService.questions.length > 0 && (
+                  <div className="pt-2">
+                    <h3 className="font-sans font-bold text-base text-[#0F1115] mb-1">
+                      Additional questions
+                    </h3>
+                    <p className="font-sans text-xs text-neutral-400 mb-4">
+                      Specific to {selectedService.name}. Answers appear on the listing artisans see.
+                    </p>
 
-                  <div className="space-y-4">
-                    {/* Q1 */}
-                    <div className="flex items-center justify-between py-1">
-                      <span className="font-sans font-bold text-xs sm:text-sm text-[#0F1115]">
-                        Is water currently leaking?
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {(["Yes", "No"] as const).map((ans) => (
-                          <button
-                            key={ans}
-                            type="button"
-                            onClick={() => setQuestionLeaking(ans)}
-                            className={`px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                              questionLeaking === ans
-                                ? "bg-[#001B40] text-white border-[#001B40]"
-                                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-                            }`}
-                          >
-                            {ans}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <div className="space-y-4">
+                      {selectedService.questions.map((q) => {
+                        const value = answers[q.id];
+                        return (
+                          <div key={q.id} className="space-y-2 py-1">
+                            <span className="font-sans font-bold text-xs sm:text-sm text-[#0F1115] block">
+                              {q.question}
+                              {q.required && <span className="text-red-500"> *</span>}
+                            </span>
 
-                    {/* Q2 */}
-                    <div className="flex items-center justify-between py-1">
-                      <span className="font-sans font-bold text-xs sm:text-sm text-[#0F1115]">
-                        Is the affected area accessible?
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {(["Yes", "No"] as const).map((ans) => (
-                          <button
-                            key={ans}
-                            type="button"
-                            onClick={() => setQuestionAccessible(ans)}
-                            className={`px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                              questionAccessible === ans
-                                ? "bg-[#001B40] text-white border-[#001B40]"
-                                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-                            }`}
-                          >
-                            {ans}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Q3 */}
-                    <div className="flex items-center justify-between py-1">
-                      <span className="font-sans font-bold text-xs sm:text-sm text-[#0F1115]">
-                        Is there running water supply?
-                      </span>
-                      <div className="flex items-center gap-2">
-                        {(["Yes", "No"] as const).map((ans) => (
-                          <button
-                            key={ans}
-                            type="button"
-                            onClick={() => setQuestionWaterSupply(ans)}
-                            className={`px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-                              questionWaterSupply === ans
-                                ? "bg-[#001B40] text-white border-[#001B40]"
-                                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-                            }`}
-                          >
-                            {ans}
-                          </button>
-                        ))}
-                      </div>
+                            {q.type === "BOOLEAN" ? (
+                              <div className="flex items-center gap-2">
+                                {[
+                                  { label: "Yes", value: true },
+                                  { label: "No", value: false },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.label}
+                                    type="button"
+                                    onClick={() =>
+                                      setAnswers((prev) => ({ ...prev, [q.id]: opt.value }))
+                                    }
+                                    className={`px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                                      value === opt.value
+                                        ? "bg-[#001B40] text-white border-[#001B40]"
+                                        : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : q.type === "SELECT" && q.options.length > 0 ? (
+                              <div className="flex flex-wrap gap-2">
+                                {q.options.map((opt) => (
+                                  <button
+                                    key={opt}
+                                    type="button"
+                                    onClick={() =>
+                                      setAnswers((prev) => ({ ...prev, [q.id]: opt }))
+                                    }
+                                    className={`px-4 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                                      value === opt
+                                        ? "bg-[#001B40] text-white border-[#001B40]"
+                                        : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+                                    }`}
+                                  >
+                                    {opt}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <input
+                                type="text"
+                                value={typeof value === "string" ? value : ""}
+                                onChange={(e) =>
+                                  setAnswers((prev) => ({ ...prev, [q.id]: e.target.value }))
+                                }
+                                placeholder="Type your answer"
+                                className="w-full bg-white border border-neutral-300 rounded-2xl p-3.5 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#001B40] focus:ring-1 focus:ring-[#001B40]"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Step 4 Navigation */}
@@ -2081,20 +2214,27 @@ export default function PostJobWizard() {
                       </span>
                     </div>
 
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-neutral-500">Is water currently leaking?</span>
-                        <span className="font-bold text-[#0F1115]">{questionLeaking}</span>
+                    {selectedService.questions.length > 0 && (
+                      <div className="space-y-1.5 pt-1">
+                        {selectedService.questions.map((q) => {
+                          const value = answers[q.id];
+                          const display =
+                            value === undefined
+                              ? "—"
+                              : typeof value === "boolean"
+                                ? value
+                                  ? "Yes"
+                                  : "No"
+                                : value;
+                          return (
+                            <div key={q.id} className="flex items-center justify-between gap-3">
+                              <span className="text-neutral-500">{q.question}</span>
+                              <span className="font-bold text-[#0F1115] text-right">{display}</span>
+                            </div>
+                          );
+                        })}
                       </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-neutral-500">Is the affected area accessible?</span>
-                        <span className="font-bold text-[#0F1115]">{questionAccessible}</span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-neutral-500">Is there running water supply?</span>
-                        <span className="font-bold text-[#0F1115]">{questionWaterSupply}</span>
-                      </div>
-                    </div>
+                    )}
                   </div>
                 </div>
 

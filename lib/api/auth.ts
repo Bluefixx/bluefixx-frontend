@@ -1,4 +1,4 @@
-import { apiClient, setAccessToken } from "./client";
+import { apiClient, refreshAccessToken, setAccessToken } from "./client";
 import {
   RegisterRequest,
   RegisterResponse,
@@ -64,13 +64,18 @@ export async function loginApi(payload: LoginRequest): Promise<LoginResponse> {
 
 /**
  * 5. Refresh access token
+ *
+ * Routed through the shared single-flight refresh in `client.ts` so bootstrap
+ * refresh and the 401 response interceptor can never rotate the single-use
+ * refresh token concurrently (which causes `401 REFRESH_INVALID`).
  */
 export async function refreshApi(): Promise<RefreshTokenResponse> {
-  const response = await apiClient.post<RefreshTokenResponse>("/auth/refresh", {});
-  if (response.accessToken) {
-    setAccessToken(response.accessToken);
-  }
-  return response;
+  const response = await refreshAccessToken();
+  return {
+    accessToken: response.accessToken,
+    tokenType: (response.tokenType as RefreshTokenResponse["tokenType"]) || "Bearer",
+    expiresIn: response.expiresIn ?? 0,
+  };
 }
 
 /**

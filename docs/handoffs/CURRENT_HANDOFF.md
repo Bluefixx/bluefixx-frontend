@@ -1,6 +1,56 @@
 # Current Session Handoff
 
-*Last updated: 2026-12-08 (Role-switch routing fix, branded loader rollout & Post-a-Job gating)*
+*Last updated: 2026-12-09 (Ops taxonomy reworked for services, subcategories & questions)*
+
+---
+
+## 0. Latest Session — Ops Taxonomy: Services, Subcategories & Questions
+
+### A. Admin model & API layer (`features/admin/types.ts`, `lib/api/admin-categories.ts`)
+- `AdminTradeCategory` now exposes `services: AdminService[]` (plus `serviceNames` for compact display); `AdminService` holds `subcategories: AdminServiceSubcategory[]` and `questions: AdminServiceQuestion[]`.
+- Added `AdminQuestionType` (`BOOLEAN` | `TEXT` | `SELECT`), and position/active fields on services, subcategories and questions.
+- `mapBackendTradeToAdminTrade` now reads `trade.services`; a legacy flat `subcategories` response is folded into a synthetic service so older fixtures still render.
+- Added typed clients: `getAdminServiceDetailApi` (`GET /admin/services/{id}`), `createOrUpdateServiceApi` (`POST /admin/services`), `patchServiceSubcategoriesApi` (`PATCH .../subcategories`), `patchServiceQuestionsApi` (`PATCH .../questions`). Responses tolerate either a bare service or `{ service }` / `{ item }` wrappers.
+
+### B. Ops console UI (`OpsCategoriesView.tsx`, `OpsCreateTradeModal.tsx`)
+- The trade modal now manages the full hierarchy. Each service card supports: expand/configure, rename, edit slug/description, activate/deactivate, reorder, and remove (deactivation).
+- Per service: subcategories can be added, renamed, slug-edited, reordered, activated/deactivated and removed; additional questions can be added with type (`Yes/No`, `Free text`, `Multiple choice`), required/active flags, comma-separated options for SELECT, and reordering.
+- Editing a trade first calls `GET /admin/trades/{id}`; any service without nested subcategories/questions is hydrated through `GET /admin/services/{id}`.
+- Saving persists the trade (`POST /admin/trades`), each service (`POST /admin/services`), then replaces the service's subcategories/questions. Removed services are sent with `active: false`; omitted subcategories/questions are left out of the replace payload so the backend deactivates them.
+- Table/CSV subtitle now uses active service names; search placeholder is "Trade or service".
+
+### C. Verification
+- `npx tsc --noEmit` → 0 errors.
+- Remaining manual check: run `npm run build` / `npm run dev` and exercise create/edit in the Ops console against the backend (`CATALOG` scope required).
+
+---
+
+## 0. Previous Session — Dynamic Catalog, Custom Time & Refresh Hardening
+
+### A. Dynamic subcategories (tasks) per service
+- `PostJobWizard` Step 2 renders `selectedService.subcategories` from `GET /catalog` (active only, sorted by `position`) instead of the hardcoded plumbing list.
+- Selecting a pill stores `selectedSubcategoryId` (sent as `subcategoryId`) and uses the subcategory name as `task`.
+- When a service has no subcategories, the wizard shows a free-text "what do you need done" input so older/uncategorised services still work.
+
+### B. Dynamic additional questions per service
+- Step 4 renders `selectedService.questions` supporting `BOOLEAN`, `TEXT`, and `SELECT`, with required markers.
+- `isStepValid(4)` blocks Continue until every `required` question is answered.
+- Answers are submitted as `answers: Record<questionId, string | boolean>` and keyed by `question.id`.
+- The review step and artisan views render backend `job.questions`; cards hide when the list is empty.
+- Admin console editing for subcategories/questions is now implemented in the Ops taxonomy screen — see the latest session section above.
+
+### C. Custom time overrides preferred window
+- When the customer types a custom time, the payload sends `customTime` plus `preferredStart: null` / `preferredEnd: null` (per contract).
+- Otherwise the wizard continues to compute `preferredStart` / `preferredEnd`.
+- Artisan list/home/detail and customer `JobPostingsView` show `customTime` first ("As requested" for the date) and fall back to the formatted window.
+
+### D. Auth refresh single-flight
+- `lib/api/client.ts` now exports `refreshAccessToken()` backed by a single in-flight promise.
+- Both the 401 interceptor and `refreshApi()` use it, so bootstrap and retry paths can never rotate the single-use refresh token concurrently (`401 REFRESH_INVALID`). See ADR-006.
+- Backend environment must set cross-origin cookie flags (see `.env.example` notes and the backend READMEs).
+
+### E. Verification
+- `npx tsc --noEmit` → 0 errors.
 
 ---
 

@@ -1,10 +1,31 @@
 # Current Session Handoff
 
-*Last updated: 2026-12-09 (Ops taxonomy reworked for services, subcategories & questions)*
+*Last updated: 2026-12-10 (Email copy deck, BlueFixx brand and logo assets)*
 
 ---
 
-## 0. Latest Session — Ops Taxonomy: Services, Subcategories & Questions
+## 0. Latest Session — Email Copy Deck, BlueFixx Brand & Logo
+
+### A. Email copy pack (`docs/email/`)
+- `EMAIL_COPY.md` is the production copy source for all eight backend email flows: registration OTP, password reset OTP, email-change code, 42 activity notifications, admin invitation, admin broadcast, admin direct notification and the scheduled operations report.
+- `notification-copy.csv` holds the 42 notification kinds with English/Pidgin subject, first line and CTA for direct import.
+- `email-logo-header.html` is a 600px email-safe shell with hidden preheader, logo header, body slot and footer.
+- `BACKEND_HANDOFF.md` contains the ready-to-send implementation message and acceptance criteria.
+
+### B. Brand and logo
+- Brand spelling normalised to **BlueFixx** (capital B, capital F, double x) across the copy deck and CSV.
+- Added email-ready logo assets: `public/images/email/bluefixx-logo.png` (light header, white background) and `bluefixx-logo-dark.png` (dark header, transparent). Both are 240 × 284 px, displayed at 120px wide.
+- Documented light/dark header snippets, alt text, image hosting rules, dark-mode handling and the light-only `color-scheme` meta.
+
+### C. Domain alignment
+- Email addresses, support links and site URLs now use `bluefixxllp.com`, matching `lib/constants/index.ts` and `app/layout.tsx`. `bluefixx.com` remains only as a note to forward it to the canonical domain if it is also owned.
+
+### D. Open item
+- The backend catalog header says **43 notification kinds** but lists **42**. The missing kind must be confirmed before release.
+
+---
+
+## 0. Previous Session — Ops Taxonomy: Services, Subcategories & Questions
 
 ### A. Admin model & API layer (`features/admin/types.ts`, `lib/api/admin-categories.ts`)
 - `AdminTradeCategory` now exposes `services: AdminService[]` (plus `serviceNames` for compact display); `AdminService` holds `subcategories: AdminServiceSubcategory[]` and `questions: AdminServiceQuestion[]`.

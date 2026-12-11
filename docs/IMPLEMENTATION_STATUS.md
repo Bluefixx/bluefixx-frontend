@@ -2,11 +2,18 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-12-09 (Ops taxonomy reworked for services, subcategories & questions)*
+*Last updated: 2026-12-10 (Email copy deck, BlueFixx brand and logo assets)*
 
 ---
 
 ## 1. Completed Work
+- [x] **Email Production Pack & BlueFixx Brand Header (`docs/email/`, `public/images/email/`)**:
+  - Added `docs/email/EMAIL_COPY.md`, the production copy source for registration OTP, password reset, email-change code, 42 activity notifications, admin invitation, broadcast, direct notification and scheduled operations report.
+  - Added `docs/email/notification-copy.csv` with English/Pidgin subject, first line and CTA for all 42 notification kinds.
+  - Added `docs/email/email-logo-header.html`, a 600px email-safe shell with preheader, logo header, body slot and footer.
+  - Normalised the brand to **BlueFixx** across the deck and CSV, and aligned email/site addresses to `bluefixxllp.com` (matching `lib/constants/index.ts` and `app/layout.tsx`).
+  - Generated email-ready logo assets `public/images/email/bluefixx-logo.png` and `bluefixx-logo-dark.png` (240 × 284 px, 2× for a 120px display width) and documented light/dark header usage, alt text, hosting URL rules and dark-mode handling.
+  - Added `docs/email/BACKEND_HANDOFF.md` with the ready-to-send implementation message and acceptance criteria.
 - [x] **Operations Console — Services, Subcategories & Additional Questions (`OpsCategoriesView.tsx`, `OpsCreateTradeModal.tsx`, `lib/api/admin-categories.ts`, `features/admin/types.ts`)**:
   - `AdminTradeCategory` now carries `services: AdminService[]`, and each service carries `subcategories` + `questions` with `position` / `active` state (matching the backend trade → service hierarchy).
   - `mapBackendTradeToAdminTrade` maps nested `trade.services` and keeps a legacy flat-`subcategories` fallback; `mapBackendServiceToAdminService` is exported for detail hydration.

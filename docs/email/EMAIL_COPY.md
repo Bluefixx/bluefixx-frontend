@@ -3,7 +3,7 @@
 **Status:** Production copy deck  
 **Owner:** Product / Brand  
 **Audience:** Backend engineering (email templates + notification copy)  
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-12
 
 This document is the approved copy source for every email BlueFixx sends. It covers the two HTML OTP templates and the six plain-text transactional/admin flows in the backend email catalog.
 
@@ -140,10 +140,12 @@ Every HTML email opens with the BlueFixx logo. Plain-text emails cannot display 
 
 | File | Use | Background |
 | --- | --- | --- |
-| `public/images/email/bluefixx-logo.png` | Light headers and white cards | White, baked in |
-| `public/images/email/bluefixx-logo-dark.png` | Dark headers (`#001B40`) | Transparent |
+| `bluefixx-website/public/images/email/bluefixx-logo.png` | Light headers and white cards | White, baked in |
+| `bluefixx-website/public/images/email/bluefixx-logo-dark.png` | Dark headers (`#001B40`) | Transparent |
 
 Both files are 240 × 284 px, exactly 2× a 120 px display width, cropped from the master lockups in `public/icons/logoMain.png` and `public/icons/BFLogoW.png`. Do not stretch, recolour or rebuild the lockup.
+
+They are committed in the marketing site repository (`bluefixx-website`), which serves `https://bluefixxllp.com`.
 
 **Hosted URL**
 
@@ -157,7 +159,7 @@ Requirements:
 - Use absolute HTTPS URLs. Relative paths and CID attachments are unreliable in Gmail and Outlook.
 - The files must be publicly reachable without a login, cookie or hotlink protection.
 - Allow caching. If the artwork changes, append `?v=2` to bypass image proxies.
-- Open both URLs in an incognito browser before release. If the frontend is served from a different origin, change only the domain.
+- Open both URLs in an incognito browser after the next website deployment. They are served by the marketing site (`bluefixx-website`), not the app frontend.
 
 **Markup rules**
 

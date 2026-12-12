@@ -1,7 +1,7 @@
 # Backend handoff — BlueFixx email pack
 
 **Purpose:** Give the backend engineer one message, one source of truth and a clear order of work.
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-12
 
 ---
 
@@ -14,8 +14,8 @@ Send the message below together with these files:
 | `docs/email/EMAIL_COPY.md` | Master copy deck for all eight email flows |
 | `docs/email/notification-copy.csv` | 42 notification kinds with English/Pidgin subject, first line and CTA |
 | `docs/email/email-logo-header.html` | 600px email shell with preheader, logo header and footer |
-| `public/images/email/bluefixx-logo.png` | Logo for light headers (white background) |
-| `public/images/email/bluefixx-logo-dark.png` | Logo for dark headers (transparent) |
+| `bluefixx-website/public/images/email/bluefixx-logo.png` | Logo for light headers (white background) |
+| `bluefixx-website/public/images/email/bluefixx-logo-dark.png` | Logo for dark headers (transparent) |
 
 ---
 
@@ -74,9 +74,9 @@ Thanks,
 
 ## Notes for the product owner
 
-- The logo assets are committed at `public/images/email/`. They will be served from the frontend origin once deployed.
+- The logo assets are committed in the marketing site repo at `bluefixx-website/public/images/email/`. They will be served from the `bluefixxllp.com` origin after the next website deployment.
 - The two PNGs are 240 × 284 px, which is 2× the 120 px display size.
-- If the production frontend is **not** served from `https://bluefixxllp.com`, replace only the domain in the image URLs and in `EMAIL_COPY.md` §1.9.
+- If the production site is **not** served from `https://bluefixxllp.com`, replace only the domain in the image URLs and in `EMAIL_COPY.md` §1.9.
 - The support address in this repo is `support@bluefixxllp.com`. Confirm that this mailbox is monitored before release.
 - The missing 43rd notification kind is the only unresolved content gap in the catalog.
 
@@ -87,5 +87,7 @@ Thanks,
 - `docs/email/EMAIL_COPY.md` — brand normalised to BlueFixx, canonical domain set to `bluefixxllp.com`, new §1.9 logo and header guidance, updated implementation and QA checklists.
 - `docs/email/notification-copy.csv` — brand names normalised to BlueFixx.
 - `docs/email/email-logo-header.html` — new email-safe shell.
-- `public/images/email/bluefixx-logo.png` — new light-background logo.
-- `public/images/email/bluefixx-logo-dark.png` — new dark-background logo.
+- `bluefixx-website/public/images/email/bluefixx-logo.png` — public light-background logo.
+- `bluefixx-website/public/images/email/bluefixx-logo-dark.png` — public dark-background logo.
+- `bluefixx-website/app/signin/page.tsx` — corrected “Already part of BlueFixx?”.
+- `bluefixx-website/app/signup/page.tsx` — corrected “Already part of BlueFixx?”.

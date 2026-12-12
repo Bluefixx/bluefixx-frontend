@@ -2,7 +2,7 @@
 
 This document tracks current progress, backlog, known issues, and next actions for `bluefixx-frontend`.
 
-*Last updated: 2026-12-10 (Email copy deck, BlueFixx brand and logo assets)*
+*Last updated: 2026-12-12 (Email copy deck, BlueFixx brand and logo assets)*
 
 ---
 
@@ -13,6 +13,7 @@ This document tracks current progress, backlog, known issues, and next actions f
   - Added `docs/email/email-logo-header.html`, a 600px email-safe shell with preheader, logo header, body slot and footer.
   - Normalised the brand to **BlueFixx** across the deck and CSV, and aligned email/site addresses to `bluefixxllp.com` (matching `lib/constants/index.ts` and `app/layout.tsx`).
   - Generated email-ready logo assets `public/images/email/bluefixx-logo.png` and `bluefixx-logo-dark.png` (240 × 284 px, 2× for a 120px display width) and documented light/dark header usage, alt text, hosting URL rules and dark-mode handling.
+  - Committed the public logo copies in the marketing site repo (`bluefixx-website/public/images/email/`) so `https://bluefixxllp.com/images/email/...` resolves after deployment, and corrected the visible `Bluefixx` copy on the website sign-in and sign-up pages.
   - Added `docs/email/BACKEND_HANDOFF.md` with the ready-to-send implementation message and acceptance criteria.
 - [x] **Operations Console — Services, Subcategories & Additional Questions (`OpsCategoriesView.tsx`, `OpsCreateTradeModal.tsx`, `lib/api/admin-categories.ts`, `features/admin/types.ts`)**:
   - `AdminTradeCategory` now carries `services: AdminService[]`, and each service carries `subcategories` + `questions` with `position` / `active` state (matching the backend trade → service hierarchy).

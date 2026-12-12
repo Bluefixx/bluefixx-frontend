@@ -1,6 +1,6 @@
 # Current Session Handoff
 
-*Last updated: 2026-12-10 (Email copy deck, BlueFixx brand and logo assets)*
+*Last updated: 2026-12-12 (Email copy deck, BlueFixx brand and logo assets)*
 
 ---
 
@@ -15,6 +15,9 @@
 ### B. Brand and logo
 - Brand spelling normalised to **BlueFixx** (capital B, capital F, double x) across the copy deck and CSV.
 - Added email-ready logo assets: `public/images/email/bluefixx-logo.png` (light header, white background) and `bluefixx-logo-dark.png` (dark header, transparent). Both are 240 × 284 px, displayed at 120px wide.
+- The public copies are committed in the marketing site repo at `bluefixx-website/public/images/email/`, served from `https://bluefixxllp.com/images/email/`.
+- Fixed the remaining visible `Bluefixx` copy on `bluefixx-website/app/signin/page.tsx` and `app/signup/page.tsx`.
+- Renamed the internal `BluefixxEdge` website component to `BlueFixxEdge` (file, import and JSX).
 - Documented light/dark header snippets, alt text, image hosting rules, dark-mode handling and the light-only `color-scheme` meta.
 
 ### C. Domain alignment
